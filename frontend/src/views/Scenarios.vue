@@ -44,12 +44,12 @@ async function save() {
   try {
     const toolNode = form.value.pipeline.find(n => n.node_type === "tool");
     if (toolNode && !toolNode.config.tool_id) {
-      alert("请选择一个工具");
+      alert("Please select a tool");
       return;
     }
     const pushNode = form.value.pipeline.find(n => n.node_type === "http_push");
     if (pushNode && !pushNode.config.url) {
-      alert("请填写推送 URL");
+      alert("Please enter the push URL");
       return;
     }
 
@@ -57,24 +57,24 @@ async function save() {
     else await api.addScenario(form.value);
     showForm.value = false;
     await load();
-  } catch (e) { alert("保存失败: " + e); }
+  } catch (e) { alert("Save failed: " + e); }
 }
 
-async function remove(id) { if (!confirm("确定删除？")) return; try { await api.deleteScenario(id); await load(); } catch (e) { alert(e); } }
-async function runNow(id) { try { await api.runScenario(id); alert("已触发"); } catch (e) { alert(e); } }
+async function remove(id) { if (!confirm("Delete this scenario?")) return; try { await api.deleteScenario(id); await load(); } catch (e) { alert(e); } }
+async function runNow(id) { try { await api.runScenario(id); alert("Triggered"); } catch (e) { alert(e); } }
 
 function getNodeLabel(node) {
   if (node.node_type === "trigger") {
     const t = node.config.trigger_type || "cron";
-    return `触发器 (${t === "cron" ? "定时" : t === "interval" ? "间隔" : "手动"})`;
+    return `Trigger (${t === "cron" ? "Schedule" : t === "interval" ? "Interval" : "Manual"})`;
   }
   if (node.node_type === "tool") {
     const toolId = node.config.tool_id;
     const tool = tools.value.find(t => t.id === toolId);
-    return `抓拍: ${tool ? tool.name : "未选择"}`;
+    return `Capture: ${tool ? tool.name : "Not selected"}`;
   }
   if (node.node_type === "http_push") {
-    return `推送: ${node.config.url || "未配置"}`;
+    return `Push: ${node.config.url || "Not configured"}`;
   }
   return node.node_type;
 }
@@ -83,9 +83,9 @@ function getTriggerDesc(node) {
   if (node.node_type !== "trigger") return "";
   const t = node.config.trigger_type || "cron";
   const c = node.config.config || "";
-  if (t === "cron") return `定时: ${c}`;
-  if (t === "interval") return `间隔: ${c} 秒`;
-  return "手动触发";
+  if (t === "cron") return `Schedule: ${c}`;
+  if (t === "interval") return `Interval: ${c} s`;
+  return "Manual trigger";
 }
 
 onMounted(load);
@@ -93,77 +93,77 @@ onMounted(load);
 
 <template>
   <div>
-    <header><h1>场景编排</h1><p class="sub">定时触发 → 工具执行 → HTTP 推送</p></header>
+    <header><h1>Scenarios</h1><p class="sub">Schedule trigger → Tool execution → HTTP push</p></header>
     <section class="toolbar">
-      <button @click="addNew">+ 新建场景</button>
-      <button class="btn-secondary" @click="load">刷新</button>
+      <button @click="addNew">+ New Scenario</button>
+      <button class="btn-secondary" @click="load">Refresh</button>
     </section>
 
-    <!-- 场景编排表单 -->
+    <!-- Scenario form -->
     <div v-if="showForm" class="modal-overlay" @click.self="showForm = false">
       <div class="modal modal-wide">
-        <h3>{{ editing ? "编辑场景" : "新建场景" }}</h3>
+        <h3>{{ editing ? "Edit Scenario" : "New Scenario" }}</h3>
 
         <div class="form-section">
-          <h4>基本信息</h4>
+          <h4>Basic Info</h4>
           <div class="form-grid">
-            <div class="field"><label>场景名称</label><input v-model="form.name" /></div>
-            <div class="field"><label>启用</label><input type="checkbox" v-model="form.enabled" /></div>
+            <div class="field"><label>Scenario Name</label><input v-model="form.name" /></div>
+            <div class="field"><label>Enabled</label><input type="checkbox" v-model="form.enabled" /></div>
           </div>
         </div>
 
-        <!-- 节点编排 -->
+        <!-- Pipeline nodes -->
         <div class="form-section">
-          <h4>节点编排</h4>
+          <h4>Pipeline</h4>
           <div class="pipeline">
             <div v-for="(node, idx) in form.pipeline" :key="node.node_id" class="pipeline-node">
               <div class="node-badge">{{ idx + 1 }}</div>
 
-              <!-- 触发器节点 -->
+              <!-- Trigger node -->
               <div v-if="node.node_type === 'trigger'" class="node-content">
-                <div class="node-title">触发器</div>
+                <div class="node-title">Trigger</div>
                 <div class="form-grid small">
                   <div class="field">
-                    <label>触发类型</label>
+                    <label>Trigger Type</label>
                     <select v-model="node.config.trigger_type">
-                      <option value="cron">定时触发 (cron)</option>
-                      <option value="interval">间隔触发 (秒)</option>
-                      <option value="manual">手动触发</option>
+                      <option value="cron">Schedule (cron)</option>
+                      <option value="interval">Interval (seconds)</option>
+                      <option value="manual">Manual</option>
                     </select>
                   </div>
                   <div class="field">
-                    <label>配置</label>
+                    <label>Config</label>
                     <input v-model="node.config.config" :placeholder="node.config.trigger_type === 'cron' ? '0 */4 * * *' : '2'" />
                   </div>
                 </div>
               </div>
 
-              <!-- 工具节点 -->
+              <!-- Tool node -->
               <div v-else-if="node.node_type === 'tool'" class="node-content">
-                <div class="node-title">抓拍</div>
+                <div class="node-title">Capture</div>
                 <div class="field">
-                  <label>选择摄像头</label>
+                  <label>Select Camera</label>
                   <select v-model="node.config.tool_id">
-                    <option :value="null">请选择</option>
+                    <option :value="null">Select...</option>
                     <option v-for="t in tools" :key="t.id" :value="t.id">{{ t.name }} ({{ t.location || t.endpoint }})</option>
                   </select>
                 </div>
               </div>
 
-              <!-- HTTP 推送节点 -->
+              <!-- HTTP push node -->
               <div v-else-if="node.node_type === 'http_push'" class="node-content">
-                <div class="node-title">HTTP 推送</div>
+                <div class="node-title">HTTP Push</div>
                 <div class="form-grid small">
-                  <div class="field full"><label>推送 URL</label><input v-model="node.config.url" placeholder="http://backend/api/receive" /></div>
+                  <div class="field full"><label>Push URL</label><input v-model="node.config.url" placeholder="http://backend/api/receive" /></div>
                   <div class="field">
-                    <label>方法</label>
+                    <label>Method</label>
                     <select v-model="node.config.method"><option>POST</option><option>PUT</option></select>
                   </div>
-                  <div class="field"><label>超时(秒)</label><input type="number" v-model="node.config.timeout_secs" /></div>
-                  <div class="field"><label>重试次数</label><input type="number" v-model="node.config.retry_count" /></div>
-                  <div class="field"><label>图片参数名</label><input v-model="node.config.image_param_name" placeholder="image" /></div>
+                  <div class="field"><label>Timeout (s)</label><input type="number" v-model="node.config.timeout_secs" /></div>
+                  <div class="field"><label>Retry Count</label><input type="number" v-model="node.config.retry_count" /></div>
+                  <div class="field"><label>Image Param Name</label><input v-model="node.config.image_param_name" placeholder="image" /></div>
                   <div class="field full">
-                    <label>请求参数 (JSON)</label>
+                    <label>Body Params (JSON)</label>
                     <textarea v-model="node.config.body_params" rows="3" placeholder='{"scene":"warehouse","device_id":"cam01"}'></textarea>
                   </div>
                 </div>
@@ -173,24 +173,24 @@ onMounted(load);
         </div>
 
         <div class="modal-actions">
-          <button @click="save">保存</button>
-          <button class="btn-secondary" @click="showForm = false">取消</button>
+          <button @click="save">Save</button>
+          <button class="btn-secondary" @click="showForm = false">Cancel</button>
         </div>
       </div>
     </div>
 
-    <!-- 场景列表 -->
+    <!-- Scenario list -->
     <div class="scenario-list">
       <div v-for="s in scenarios" :key="s.id" class="scenario-card">
         <div class="scenario-header">
           <div>
             <span class="scenario-name">{{ s.name }}</span>
-            <span :class="['badge', s.enabled ? 'badge-green' : 'badge-gray']">{{ s.enabled ? "启用" : "禁用" }}</span>
+            <span :class="['badge', s.enabled ? 'badge-green' : 'badge-gray']">{{ s.enabled ? "Enabled" : "Disabled" }}</span>
           </div>
           <div class="scenario-actions">
-            <button class="btn-small" @click="runNow(s.id)">立即执行</button>
-            <button class="btn-small" @click="edit(s)">编辑</button>
-            <button class="btn-small btn-danger" @click="remove(s.id)">删除</button>
+            <button class="btn-small" @click="runNow(s.id)">Run Now</button>
+            <button class="btn-small" @click="edit(s)">Edit</button>
+            <button class="btn-small btn-danger" @click="remove(s.id)">Delete</button>
           </div>
         </div>
         <div class="pipeline-preview">
@@ -205,7 +205,7 @@ onMounted(load);
         </div>
       </div>
     </div>
-    <p v-if="!scenarios.length" class="empty">暂无场景</p>
+    <p v-if="!scenarios.length" class="empty">No scenarios yet</p>
   </div>
 </template>
 

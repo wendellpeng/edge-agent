@@ -3,9 +3,9 @@ import { useRoute } from "vue-router";
 const route = useRoute();
 
 const navItems = [
-  { path: "/tools", label: "接入管理" },
-  { path: "/scenarios", label: "场景编排" },
-  { path: "/tasks", label: "任务监控" },
+  { path: "/tools", label: "Device Access" },
+  { path: "/scenarios", label: "Scenarios" },
+  { path: "/tasks", label: "Task Monitor" },
 ];
 </script>
 
@@ -14,7 +14,7 @@ const navItems = [
     <aside class="sidebar">
       <div class="logo">
         <div class="logo-icon"></div>
-        <div class="logo-text">视觉巡检智能体</div>
+        <div class="logo-text">Vision Inspection Agent</div>
       </div>
       <nav>
         <router-link
@@ -28,7 +28,7 @@ const navItems = [
       </nav>
       <div class="footer">
         <span class="status-dot"></span>
-        运行中
+        Running
       </div>
     </aside>
     <main class="content">

@@ -15,9 +15,9 @@ const discoverHint = ref("");
 const enumerating = ref(false);
 const rtspTemplates = ref([]);
 
-// 接入向导
+// Setup wizard
 const showWizard = ref(false);
-const wizardStep = ref(1); // 1:输入凭据 2:探测中 3:显示结果
+const wizardStep = ref(1); // 1: enter credentials  2: probing  3: show results
 const wizardDevice = ref(null);
 const wizardProbeResult = ref(null);
 const wizardUsername = ref("admin");
@@ -28,7 +28,7 @@ const wizardSelected = ref([]);
 const wizardProbeLog = ref([]);
 const showProbeLog = ref(false);
 
-// 手动验证
+// Manual verification
 const manualUrl = ref("");
 const manualVerifying = ref(false);
 const manualResult = ref(null);
@@ -70,11 +70,11 @@ async function save() {
     else await api.addTool(form.value);
     showForm.value = false;
     await load();
-  } catch (e) { alert("保存失败: " + e); }
+  } catch (e) { alert("Save failed: " + e); }
 }
 
 async function remove(id) {
-  if (!confirm("确定删除？")) return;
+  if (!confirm("Delete this tool?")) return;
   try { await api.deleteTool(id); await load(); } catch (e) { alert(e); }
 }
 
@@ -90,9 +90,9 @@ async function doDiscover() {
   try {
     discovered.value = await api.discoverTools(discoverTimeout.value);
     if (!discovered.value.length) {
-      discoverHint.value = "未扫描到 RTSP 设备。可能原因：1) 设备未开启 RTSP（554端口）；2) 与当前设备不在同一网段；3) 防火墙拦截 554 端口。建议直接手动添加接入。";
+      discoverHint.value = "No RTSP devices found. Possible causes: 1) RTSP is not enabled on the device (port 554); 2) the device is not on the same subnet; 3) a firewall is blocking port 554. Consider adding the device manually.";
     }
-  } catch (e) { alert("扫描失败: " + e); }
+  } catch (e) { alert("Scan failed: " + e); }
   finally { discovering.value = false; }
 }
 
@@ -103,7 +103,7 @@ async function testTool(id) {
     const result = await api.testSnapshot(id);
     testResult.value = result;
   } catch (e) {
-    alert("测试失败: " + e);
+    alert("Test failed: " + e);
     showTest.value = false;
   }
 }
@@ -113,7 +113,7 @@ function extractIp(str) {
   return m ? m[1] : "";
 }
 
-// ===================== 接入向导 =====================
+// ===================== Setup wizard =====================
 
 function openWizard(device) {
   wizardDevice.value = device;
@@ -147,13 +147,13 @@ async function doProbe() {
     wizardProbeResult.value = result;
     wizardChannels.value = result.channels || [];
     wizardProbeLog.value = result.probe_log || [];
-    // 默认选中所有成功的通道
+    // Select all successful channels by default
     wizardSelected.value = wizardChannels.value
       .filter(c => c.success)
       .map(c => c.channel);
     wizardStep.value = 3;
   } catch (e) {
-    alert("探测失败: " + e);
+    alert("Probe failed: " + e);
     wizardStep.value = 1;
   } finally {
     wizardProbing.value = false;
@@ -163,17 +163,17 @@ async function doProbe() {
 async function saveWizardTools() {
   const selected = wizardChannels.value.filter(c => wizardSelected.value.includes(c.channel));
   if (selected.length === 0) {
-    alert("请至少选择一个验证成功的通道");
+    alert("Please select at least one successfully verified channel");
     return;
   }
 
   const ip = wizardProbeResult.value.ip;
-  const brand = wizardProbeResult.value.brand || "未知品牌";
+  const brand = wizardProbeResult.value.brand || "Unknown brand";
 
   for (const ch of selected) {
     const tool = {
       tool_type: "rtsp_camera",
-      name: `${brand} ${ip} 通道${ch.channel}`,
+      name: `${brand} ${ip} Channel ${ch.channel}`,
       endpoint: ch.url,
       xaddr: "",
       location: "",
@@ -186,7 +186,7 @@ async function saveWizardTools() {
     try {
       await api.addTool(tool);
     } catch (e) {
-      console.error("保存工具失败:", e);
+      console.error("Failed to save tool:", e);
     }
   }
 
@@ -220,13 +220,13 @@ async function verifyManualUrl() {
 function saveManualTool() {
   if (!manualResult.value || !manualResult.value.success) return;
   const url = manualUrl.value;
-  // 从URL中提取通道号（如果可能）
+  // Extract the channel number from the URL (if possible)
   const chMatch = url.match(/channel[=/](\d+)|ch(\d+)|Channels\/(\d+)|stream(\d+)|video(\d+)|\/(\d+)$/);
   const channel = chMatch ? parseInt(chMatch[1] || chMatch[2] || chMatch[3] || chMatch[4] || chMatch[5] || chMatch[6]) : 1;
 
   const tool = {
     tool_type: "rtsp_camera",
-    name: `手动添加 ${extractIp(url) || '未知IP'} 通道${channel}`,
+    name: `Manual ${extractIp(url) || 'Unknown IP'} Channel ${channel}`,
     endpoint: url,
     xaddr: "",
     location: "",
@@ -239,7 +239,7 @@ function saveManualTool() {
   api.addTool(tool).then(() => {
     showWizard.value = false;
     load();
-  }).catch(e => alert("保存失败: " + e));
+  }).catch(e => alert("Save failed: " + e));
 }
 
 onMounted(() => {
@@ -250,49 +250,49 @@ onMounted(() => {
 
 <template>
   <div>
-    <header><h1>接入管理</h1><p class="sub">RTSP 摄像头/NVR 接入 — 添加、配置、测试抓图</p></header>
+    <header><h1>Device Access</h1><p class="sub">RTSP camera / NVR access — add, configure, and test snapshots</p></header>
     <section class="toolbar">
-      <button @click="addNew">+ 添加工具</button>
-      <button class="btn-secondary" @click="openDiscover">扫描局域网</button>
-      <button class="btn-secondary" @click="load">刷新</button>
+      <button @click="addNew">+ Add Tool</button>
+      <button class="btn-secondary" @click="openDiscover">Scan LAN</button>
+      <button class="btn-secondary" @click="load">Refresh</button>
     </section>
 
-    <!-- 添加/编辑表单 -->
+    <!-- Add / Edit form -->
     <div v-if="showForm" class="modal-overlay" @click.self="showForm = false">
       <div class="modal">
-        <h3>{{ editing ? "编辑工具" : "添加工具" }}</h3>
+        <h3>{{ editing ? "Edit Tool" : "Add Tool" }}</h3>
         <div class="form-grid">
-          <!-- 第一行：名称 + 位置 -->
-          <div class="field"><label>名称</label><input v-model="form.name" /></div>
-          <div class="field"><label>位置</label><input v-model="form.location" placeholder="如：仓库A-货架区" /></div>
-          <!-- 第二行：RTSP URL -->
+          <!-- Row 1: Name + Location -->
+          <div class="field"><label>Name</label><input v-model="form.name" /></div>
+          <div class="field"><label>Location</label><input v-model="form.location" placeholder="e.g. Warehouse A - Rack Area" /></div>
+          <!-- Row 2: RTSP URL -->
           <div class="field full">
             <label>RTSP URL</label>
             <input v-model="form.endpoint" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" />
           </div>
-          <!-- 第三行：账号 + 密码 -->
-          <div class="field"><label>账号</label><input v-model="form.username" placeholder="admin" /></div>
-          <div class="field"><label>密码</label><input v-model="form.password" type="password" placeholder="密码" /></div>
+          <!-- Row 3: Username + Password -->
+          <div class="field"><label>Username</label><input v-model="form.username" placeholder="admin" /></div>
+          <div class="field"><label>Password</label><input v-model="form.password" type="password" placeholder="Password" /></div>
         </div>
         <div class="modal-actions">
-          <button @click="save">保存</button>
-          <button class="btn-secondary" @click="showForm = false">取消</button>
+          <button @click="save">Save</button>
+          <button class="btn-secondary" @click="showForm = false">Cancel</button>
         </div>
       </div>
     </div>
 
-    <!-- 扫描发现弹窗 -->
+    <!-- Scan discovery modal -->
     <div v-if="showDiscover" class="modal-overlay" @click.self="showDiscover = false">
       <div class="modal modal-wide">
-        <h3>扫描局域网 RTSP 设备</h3>
+        <h3>Scan LAN for RTSP Devices</h3>
         <div class="toolbar" style="margin-bottom:12px; align-items:center;">
-          <button :disabled="discovering" @click="doDiscover">{{ discovering ? "扫描中…" : "重新扫描" }}</button>
+          <button :disabled="discovering" @click="doDiscover">{{ discovering ? "Scanning…" : "Rescan" }}</button>
           <div class="field" style="margin:0; flex-direction:row; align-items:center; gap:8px;">
-            <label style="font-size:13px; color:#888;">超时</label>
+            <label style="font-size:13px; color:#888;">Timeout</label>
             <select v-model="discoverTimeout" style="width:80px;">
-              <option :value="3">3秒</option>
-              <option :value="5">5秒</option>
-              <option :value="10">10秒</option>
+              <option :value="3">3 s</option>
+              <option :value="5">5 s</option>
+              <option :value="10">10 s</option>
             </select>
           </div>
         </div>
@@ -301,58 +301,58 @@ onMounted(() => {
           <div v-for="d in discovered" :key="d.endpoint" class="device-card">
             <div style="display:flex; align-items:center; justify-content:space-between;">
               <div>
-                <div class="device-name">{{ d.name || "RTSP 设备" }}</div>
+                <div class="device-name">{{ d.name || "RTSP Device" }}</div>
                 <div class="device-info">{{ d.endpoint }}</div>
               </div>
               <span class="badge badge-red">RTSP 554</span>
             </div>
             <div style="margin-top:10px; display:flex; gap:8px;">
-              <button class="btn-small btn-wizard" @click="openWizard(d)">接入向导</button>
+              <button class="btn-small btn-wizard" @click="openWizard(d)">Setup Wizard</button>
             </div>
           </div>
         </div>
-        <p v-else-if="!discovering" class="empty">未扫描到设备</p>
+        <p v-else-if="!discovering" class="empty">No devices found</p>
       </div>
     </div>
 
-    <!-- 接入向导弹窗 -->
+    <!-- Setup wizard modal -->
     <div v-if="showWizard" class="modal-overlay" @click.self="showWizard = false">
       <div class="modal modal-wide">
-        <h3>设备接入向导 — {{ extractIp(wizardDevice?.endpoint) }}</h3>
+        <h3>Device Setup Wizard — {{ extractIp(wizardDevice?.endpoint) }}</h3>
 
-        <!-- Step 1: 输入凭据 -->
+        <!-- Step 1: Enter credentials -->
         <div v-if="wizardStep === 1" class="wizard-step">
-          <p style="margin-bottom:12px; color:#888; font-size:13px;">检测到 RTSP 设备，请输入账号密码进行通道探测：</p>
+          <p style="margin-bottom:12px; color:#888; font-size:13px;">RTSP device detected. Enter the username and password to probe channels:</p>
           <div class="form-grid">
-            <div class="field"><label>账号</label><input v-model="wizardUsername" placeholder="admin" /></div>
-            <div class="field"><label>密码</label><input v-model="wizardPassword" type="password" placeholder="密码" /></div>
+            <div class="field"><label>Username</label><input v-model="wizardUsername" placeholder="admin" /></div>
+            <div class="field"><label>Password</label><input v-model="wizardPassword" type="password" placeholder="Password" /></div>
           </div>
           <div class="modal-actions">
-            <button @click="doProbe" :disabled="wizardProbing">{{ wizardProbing ? "探测中…" : "探测通道" }}</button>
-            <button class="btn-secondary" @click="showWizard = false">取消</button>
+            <button @click="doProbe" :disabled="wizardProbing">{{ wizardProbing ? "Probing…" : "Probe Channels" }}</button>
+            <button class="btn-secondary" @click="showWizard = false">Cancel</button>
           </div>
         </div>
 
-        <!-- Step 2: 探测中 -->
+        <!-- Step 2: Probing -->
         <div v-if="wizardStep === 2" class="wizard-step">
-          <p class="empty">正在尝试多种品牌模板验证通道，请稍候…</p>
+          <p class="empty">Trying multiple brand templates to verify channels, please wait…</p>
           <div class="progress-bar"><div class="progress-fill"></div></div>
-          <p style="text-align:center; color:#888; font-size:12px; margin-top:8px;">先识别品牌，再验证通道 1-16</p>
+          <p style="text-align:center; color:#888; font-size:12px; margin-top:8px;">Identify the brand first, then verify channels 1-16</p>
         </div>
 
-        <!-- Step 3: 显示通道结果 -->
+        <!-- Step 3: Show channel results -->
         <div v-if="wizardStep === 3" class="wizard-step">
           <div style="margin-bottom:12px; display:flex; align-items:center; gap:8px; justify-content:space-between;">
             <span style="color:#888; font-size:13px;">
-              品牌: <strong style="color:#e8e8e8;">{{ wizardProbeResult?.brand || '未知' }}</strong> |
-              成功: <strong style="color:var(--green);">{{ wizardChannels.filter(c=>c.success).length }}</strong> / {{ wizardChannels.length }} 通道
+              Brand: <strong style="color:#e8e8e8;">{{ wizardProbeResult?.brand || 'Unknown' }}</strong> |
+              Success: <strong style="color:var(--green);">{{ wizardChannels.filter(c=>c.success).length }}</strong> / {{ wizardChannels.length }} channels
             </span>
             <button class="btn-secondary" style="padding:4px 10px; font-size:12px;" @click="showProbeLog = !showProbeLog">
-              {{ showProbeLog ? '隐藏' : '查看' }}探测日志 ({{ wizardProbeLog.length }})
+              {{ showProbeLog ? 'Hide' : 'View' }} probe log ({{ wizardProbeLog.length }})
             </button>
           </div>
 
-          <!-- 探测日志面板 -->
+          <!-- Probe log panel -->
           <div v-if="showProbeLog" style="max-height:300px; overflow-y:auto; background:#1a1a1a; border:1px solid #333; border-radius:8px; padding:10px; margin-bottom:12px;">
             <div v-for="(log, idx) in wizardProbeLog" :key="idx" style="font-size:11px; padding:4px 0; border-bottom:1px solid #222;">
               <span :style="log.success ? 'color:var(--green);' : 'color:#e74c3c;'">{{ log.success ? '✅' : '❌' }}</span>
@@ -366,9 +366,9 @@ onMounted(() => {
             <div v-for="ch in wizardChannels" :key="ch.channel" class="channel-card" :class="{ 'card-success': ch.success, 'card-failed': !ch.success }">
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
                 <input v-if="ch.success" type="checkbox" :checked="wizardSelected.includes(ch.channel)" @change="toggleSelect(ch.channel)" />
-                <span class="device-name">通道 {{ ch.channel }}</span>
-                <span v-if="ch.success" class="badge badge-green">成功</span>
-                <span v-else class="badge badge-red">失败</span>
+                <span class="device-name">Channel {{ ch.channel }}</span>
+                <span v-if="ch.success" class="badge badge-green">Success</span>
+                <span v-else class="badge badge-red">Failed</span>
               </div>
               <div v-if="ch.success && ch.snapshot_base64" class="snapshot-box">
                 <img :src="'data:image/jpeg;base64,' + ch.snapshot_base64" />
@@ -378,31 +378,31 @@ onMounted(() => {
           </div>
 
           <div class="modal-actions">
-            <button @click="saveWizardTools" :disabled="wizardSelected.length === 0">保存选中 ({{ wizardSelected.length }})</button>
-            <button class="btn-secondary" @click="wizardStep = 1">返回修改凭据</button>
-            <button class="btn-secondary" @click="showWizard = false">关闭</button>
+            <button @click="saveWizardTools" :disabled="wizardSelected.length === 0">Save Selected ({{ wizardSelected.length }})</button>
+            <button class="btn-secondary" @click="wizardStep = 1">Back to Credentials</button>
+            <button class="btn-secondary" @click="showWizard = false">Close</button>
           </div>
 
-          <!-- 手动验证兜底：自动探测全部失败时显示 -->
+          <!-- Manual verification fallback: shown when auto-detection fully fails -->
           <div v-if="wizardChannels.filter(c=>c.success).length === 0" style="margin-top:20px; padding:16px; background:#1a1a1a; border:1px solid #333; border-radius:8px;">
-            <h4 style="margin:0 0 10px; color:#e8e8e8; font-size:14px;">自动探测未成功 — 手动验证</h4>
-            <p style="color:#888; font-size:12px; margin-bottom:10px;">如果已知设备的 RTSP URL，可直接输入验证：</p>
+            <h4 style="margin:0 0 10px; color:#e8e8e8; font-size:14px;">Auto-detection failed — Manual verification</h4>
+            <p style="color:#888; font-size:12px; margin-bottom:10px;">If you already know the device's RTSP URL, enter it below to verify:</p>
             <div style="display:flex; gap:8px; margin-bottom:10px;">
               <input v-model="manualUrl" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" style="flex:1;" />
-              <button :disabled="manualVerifying || !manualUrl" @click="verifyManualUrl" style="white-space:nowrap;">{{ manualVerifying ? '验证中…' : '验证' }}</button>
+              <button :disabled="manualVerifying || !manualUrl" @click="verifyManualUrl" style="white-space:nowrap;">{{ manualVerifying ? 'Verifying…' : 'Verify' }}</button>
             </div>
             <div v-if="manualResult" style="margin-top:10px;">
               <div v-if="manualResult.success" style="display:flex; align-items:flex-start; gap:10px;">
                 <div style="flex:1;">
-                  <div style="color:var(--green); font-size:13px; margin-bottom:6px;">✅ 验证成功</div>
+                  <div style="color:var(--green); font-size:13px; margin-bottom:6px;">✅ Verification successful</div>
                   <div class="snapshot-box" v-if="manualResult.snapshot_base64" style="max-width:200px;">
                     <img :src="'data:image/jpeg;base64,' + manualResult.snapshot_base64" />
                   </div>
                 </div>
-                <button @click="saveManualTool" style="margin-top:4px;">保存为工具</button>
+                <button @click="saveManualTool" style="margin-top:4px;">Save as Tool</button>
               </div>
               <div v-else style="color:#e74c3c; font-size:12px;">
-                ❌ 验证失败: {{ manualResult.error || '未知错误' }}
+                ❌ Verification failed: {{ manualResult.error || 'Unknown error' }}
               </div>
             </div>
           </div>
@@ -410,45 +410,45 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 测试抓图弹窗 -->
+    <!-- Test snapshot modal -->
     <div v-if="showTest" class="modal-overlay" @click.self="showTest = false">
       <div class="modal">
-        <h3>测试抓图</h3>
+        <h3>Test Snapshot</h3>
         <div v-if="testResult" class="test-result">
-          <p>工具: {{ testResult.tool_name }}</p>
+          <p>Tool: {{ testResult.tool_name }}</p>
           <img v-if="testResult.image_base64" :src="'data:image/jpeg;base64,' + testResult.image_base64" style="max-width:100%; border-radius:8px; margin-top:12px;" />
         </div>
-        <p v-else class="empty">正在抓取…</p>
+        <p v-else class="empty">Capturing…</p>
         <div class="modal-actions">
-          <button class="btn-secondary" @click="showTest = false">关闭</button>
+          <button class="btn-secondary" @click="showTest = false">Close</button>
         </div>
       </div>
     </div>
 
-    <!-- 工具列表 -->
+    <!-- Tool list -->
     <div class="tool-list">
       <div v-for="t in tools" :key="t.id" class="tool-card">
         <div class="tool-header">
           <div>
             <span class="tool-name">{{ t.name }}</span>
-            <span :class="['badge', t.enabled ? 'badge-green' : 'badge-gray']">{{ t.enabled ? "启用" : "禁用" }}</span>
+            <span :class="['badge', t.enabled ? 'badge-green' : 'badge-gray']">{{ t.enabled ? "Enabled" : "Disabled" }}</span>
             <span class="badge badge-blue">{{ t.tool_type === 'rtsp_camera' ? 'RTSP' : 'ONVIF' }}</span>
           </div>
           <div class="tool-actions">
-            <button class="btn-small" @click="testTool(t.id)">测试抓图</button>
-            <button class="btn-small" @click="edit(t)">编辑</button>
-            <button class="btn-small btn-danger" @click="remove(t.id)">删除</button>
+            <button class="btn-small" @click="testTool(t.id)">Test Snapshot</button>
+            <button class="btn-small" @click="edit(t)">Edit</button>
+            <button class="btn-small btn-danger" @click="remove(t.id)">Delete</button>
           </div>
         </div>
         <div class="tool-body">
           <div class="info-row"><span class="info-label">Endpoint:</span><span class="info-value">{{ t.endpoint }}</span></div>
-          <div class="info-row"><span class="info-label">位置:</span><span class="info-value">{{ t.location || "-" }}</span></div>
-          <div class="info-row"><span class="info-label">账号:</span><span class="info-value">{{ t.username || "无" }}</span></div>
-          <div class="info-row"><span class="info-label">通道:</span><span class="info-value">{{ t.channel || 1 }}</span></div>
+          <div class="info-row"><span class="info-label">Location:</span><span class="info-value">{{ t.location || "-" }}</span></div>
+          <div class="info-row"><span class="info-label">Username:</span><span class="info-value">{{ t.username || "None" }}</span></div>
+          <div class="info-row"><span class="info-label">Channel:</span><span class="info-value">{{ t.channel || 1 }}</span></div>
         </div>
       </div>
     </div>
-    <p v-if="!tools.length" class="empty">暂无工具</p>
+    <p v-if="!tools.length" class="empty">No tools yet</p>
   </div>
 </template>
 
@@ -494,7 +494,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .empty { color: #666; padding: 40px; text-align: center; }
 .hint-box { background: rgba(255,193,7,0.1); border: 1px solid rgba(255,193,7,0.3); border-radius: 8px; padding: 12px 16px; font-size: 13px; color: #ffc107; margin-bottom: 16px; line-height: 1.6; }
 
-/* 向导样式 */
+/* Wizard styles */
 .wizard-step { margin-top: 16px; }
 .probe-info { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 12px 16px; }
 .probe-info .info-row { margin-bottom: 6px; }
@@ -508,7 +508,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   100% { transform: translateX(400%); }
 }
 
-/* 通道网格 */
+/* Channel grid */
 .channel-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-height: 520px; overflow-y: auto; padding-right: 4px; }
 .channel-card { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 10px; }
 .snapshot-box { text-align: center; background: #151515; border-radius: 6px; padding: 4px; }

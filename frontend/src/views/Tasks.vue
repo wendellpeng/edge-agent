@@ -7,15 +7,15 @@ const loading = ref(false);
 const showDetail = ref(false);
 const detailLog = ref(null);
 
-// 日志保留配置
+// Log retention setting
 const retentionDays = ref(90);
-const retentionLabel = ref("3个月");
+const retentionLabel = ref("3 months");
 const savingRetention = ref(false);
 
 const retentionOptions = [
-  { days: 30, label: "1个月" },
-  { days: 90, label: "3个月" },
-  { days: 180, label: "半年" },
+  { days: 30, label: "1 month" },
+  { days: 90, label: "3 months" },
+  { days: 180, label: "6 months" },
 ];
 
 async function load() {
@@ -29,7 +29,7 @@ async function loadRetention() {
     retentionDays.value = result.days;
     retentionLabel.value = result.label;
   } catch (e) {
-    console.error("加载日志保留配置失败:", e);
+    console.error("Failed to load log retention setting:", e);
   }
 }
 
@@ -40,7 +40,7 @@ async function saveRetention(days) {
     retentionDays.value = result.days;
     retentionLabel.value = result.label;
   } catch (e) {
-    alert("保存失败: " + e);
+    alert("Save failed: " + e);
   } finally {
     savingRetention.value = false;
   }
@@ -50,7 +50,7 @@ function statusClass(s) {
   return { success: "badge-green", failed: "badge-red", running: "badge-blue", pending: "badge-gray" }[s] || "badge-gray";
 }
 
-function formatTime(iso) { return iso ? new Date(iso).toLocaleString("zh-CN") : "-"; }
+function formatTime(iso) { return iso ? new Date(iso).toLocaleString("en-US") : "-"; }
 
 function openDetail(log) {
   detailLog.value = log;
@@ -69,11 +69,11 @@ onMounted(() => {
 
 <template>
   <div>
-    <header><h1>任务监控</h1><p class="sub">场景执行记录与详情分析</p></header>
+    <header><h1>Task Monitor</h1><p class="sub">Scenario execution history and detailed analysis</p></header>
 
-    <!-- 日志保留配置 -->
+    <!-- Log retention setting -->
     <div class="retention-bar">
-      <span class="retention-label">日志保留时间：</span>
+      <span class="retention-label">Log retention:</span>
       <span class="retention-current">{{ retentionLabel }}</span>
       <div class="retention-options">
         <button
@@ -86,51 +86,51 @@ onMounted(() => {
           {{ opt.label }}
         </button>
       </div>
-      <span v-if="savingRetention" class="retention-hint">保存中…</span>
+      <span v-if="savingRetention" class="retention-hint">Saving…</span>
     </div>
 
     <section class="toolbar">
-      <button @click="load" :disabled="loading">{{ loading ? "刷新中…" : "刷新" }}</button>
+      <button @click="load" :disabled="loading">{{ loading ? "Refreshing…" : "Refresh" }}</button>
     </section>
 
-    <!-- 详情弹窗 -->
+    <!-- Detail modal -->
     <div v-if="showDetail" class="modal-overlay" @click.self="showDetail = false">
       <div class="modal">
-        <h3>任务详情 #{{ detailLog.id }}</h3>
+        <h3>Task Details #{{ detailLog.id }}</h3>
         <div class="detail-body">
           <div class="detail-row">
-            <span class="detail-label">场景</span>
+            <span class="detail-label">Scenario</span>
             <span class="detail-value">{{ detailLog.scenario_name }}</span>
           </div>
           <div class="detail-row">
-            <span class="detail-label">状态</span>
+            <span class="detail-label">Status</span>
             <span :class="['badge', statusClass(detailLog.status)]">{{ detailLog.status }}</span>
           </div>
           <div class="detail-row">
-            <span class="detail-label">开始时间</span>
+            <span class="detail-label">Start Time</span>
             <span class="detail-value">{{ formatTime(detailLog.started_at) }}</span>
           </div>
           <div class="detail-row">
-            <span class="detail-label">完成时间</span>
+            <span class="detail-label">End Time</span>
             <span class="detail-value">{{ formatTime(detailLog.completed_at) }}</span>
           </div>
           <div v-if="detailLog.error_msg" class="detail-section">
-            <div class="detail-label" style="color:#e06060">错误信息</div>
+            <div class="detail-label" style="color:#e06060">Error</div>
             <pre class="detail-code error">{{ detailLog.error_msg }}</pre>
           </div>
           <div v-if="detailLog.result" class="detail-section">
-            <div class="detail-label">执行结果</div>
+            <div class="detail-label">Result</div>
             <pre class="detail-code">{{ prettyJson(detailLog.result) }}</pre>
           </div>
         </div>
         <div class="modal-actions">
-          <button class="btn-secondary" @click="showDetail = false">关闭</button>
+          <button class="btn-secondary" @click="showDetail = false">Close</button>
         </div>
       </div>
     </div>
 
     <table class="data-table">
-      <thead><tr><th>ID</th><th>场景</th><th>状态</th><th>开始时间</th><th>完成时间</th><th>结果</th></tr></thead>
+      <thead><tr><th>ID</th><th>Scenario</th><th>Status</th><th>Start Time</th><th>End Time</th><th>Result</th></tr></thead>
       <tbody>
         <tr v-for="log in logs" :key="log.id" @click="openDetail(log)" class="clickable">
           <td>{{ log.id }}</td>
@@ -140,13 +140,13 @@ onMounted(() => {
           <td>{{ formatTime(log.completed_at) }}</td>
           <td>
             <span v-if="log.error_msg" class="error-text" :title="log.error_msg">{{ log.error_msg.slice(0, 40) }}...</span>
-            <span v-else-if="log.result" class="success-text">已完成</span>
+            <span v-else-if="log.result" class="success-text">Completed</span>
             <span v-else>-</span>
           </td>
         </tr>
       </tbody>
     </table>
-    <p v-if="!logs.length" class="empty">暂无任务记录</p>
+    <p v-if="!logs.length" class="empty">No task records yet</p>
   </div>
 </template>
 
@@ -154,7 +154,7 @@ onMounted(() => {
 header h1 { font-size: 20px; margin: 0 0 4px; }
 .sub { color: #888; font-size: 13px; margin: 0 0 16px; }
 
-/* 日志保留配置 */
+/* Log retention setting */
 .retention-bar {
   display: flex;
   align-items: center;

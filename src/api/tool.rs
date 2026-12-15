@@ -101,7 +101,7 @@ pub async fn generate_rtsp_url(body: web::Json<RtspUrlRequest>) -> Result<HttpRe
     let patterns = strix::get_patterns();
     let pattern = patterns.iter()
         .find(|p| p.name == body.pattern_name)
-        .ok_or_else(|| ApiError("未知模式".to_string()))?;
+        .ok_or_else(|| ApiError("Unknown mode".to_string()))?;
 
     let ch = body.channel.max(1);
     let url = pattern.template
@@ -215,7 +215,7 @@ async fn scan_rtsp_554(timeout_secs: u64) -> Vec<CameraDiscovery> {
                         Some(CameraDiscovery {
                             endpoint: format!("rtsp://{}:554/", target_ip),
                             xaddr: Some(format!("rtsp://{}:554/", target_ip)),
-                            name: Some(format!("RTSP 设备 ({})", target_ip)),
+                            name: Some(format!("RTSP Device ({})", target_ip)),
                             scopes: vec![],
                             types: vec![],
                             source: "rtsp_scan".to_string(),
@@ -244,7 +244,7 @@ async fn scan_rtsp_554(timeout_secs: u64) -> Vec<CameraDiscovery> {
 async fn rtsp_options_probe(ip: &str, port: u16) -> Result<bool, String> {
     let addr = format!("{}:{}", ip, port);
     let stream = tokio::net::TcpStream::connect(&addr).await
-        .map_err(|e| format!("TCP 连接失败: {}", e))?;
+        .map_err(|e| format!("TCP connection failed: {}", e))?;
 
     let rtsp_request = format!(
         "OPTIONS rtsp://{}:{}/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: EdgeAgent/1.0\r\n\r\n",
@@ -255,16 +255,16 @@ async fn rtsp_options_probe(ip: &str, port: u16) -> Result<bool, String> {
     use tokio::io::{AsyncWriteExt, AsyncReadExt};
 
     writer.write_all(rtsp_request.as_bytes()).await
-        .map_err(|e| format!("发送 RTSP 请求失败: {}", e))?;
-    writer.flush().await.map_err(|e| format!("flush 失败: {}", e))?;
+        .map_err(|e| format!("Failed to send RTSP request: {}", e))?;
+    writer.flush().await.map_err(|e| format!("Flush failed: {}", e))?;
     drop(writer);
 
     let mut buf = vec![0u8; 1024];
     let n = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         reader.read(&mut buf)
-    ).await.map_err(|_| "读取超时".to_string())?
-        .map_err(|e| format!("读取失败: {}", e))?;
+    ).await.map_err(|_| "Read timeout".to_string())?
+        .map_err(|e| format!("Read failed: {}", e))?;
 
     let response = String::from_utf8_lossy(&buf[..n]);
     Ok(response.contains("RTSP/1.0"))
@@ -290,33 +290,33 @@ async fn fetch_snapshot_onvif(tool: &Tool) -> Result<Vec<u8>, String> {
         builder = builder.with_credentials(user, pass);
     }
     let session = builder.build().await
-        .map_err(|e| format!("ONVIF 连接失败: {}", e))?;
+        .map_err(|e| format!("ONVIF connection failed: {}", e))?;
 
     let profiles = session.get_profiles().await
-        .map_err(|e| format!("获取 Media Profile 失败: {}", e))?;
+        .map_err(|e| format!("Failed to get Media Profile: {}", e))?;
 
     let idx = (tool.channel.max(1) - 1) as usize;
     let profile = profiles.get(idx)
         .or_else(|| profiles.first())
-        .ok_or_else(|| "设备没有可用 Media Profile".to_string())?;
+        .ok_or_else(|| "No available Media Profile on device".to_string())?;
 
     log::info!("工具 [{}] 使用 Profile {}/{} (token={})", tool.name, idx + 1, profiles.len(), profile.token);
 
     let snap = session.get_snapshot_uri(&profile.token).await
-        .map_err(|e| format!("获取 Snapshot URI 失败: {}", e))?;
+        .map_err(|e| format!("Failed to get Snapshot URI: {}", e))?;
 
     let client = reqwest::Client::new();
     let resp = client.get(&snap.uri)
         .timeout(std::time::Duration::from_secs(30))
         .send().await
-        .map_err(|e| format!("下载图片失败: {}", e))?;
+        .map_err(|e| format!("Failed to download image: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("下载图片返回 HTTP {}", resp.status()));
+        return Err(format!("Image download returned HTTP {}", resp.status()));
     }
 
     let bytes = resp.bytes().await
-        .map_err(|e| format!("读取图片数据失败: {}", e))?;
+        .map_err(|e| format!("Failed to read image data: {}", e))?;
     Ok(bytes.to_vec())
 }
 
@@ -327,7 +327,7 @@ async fn fetch_snapshot_rtsp(tool: &Tool) -> Result<Vec<u8>, String> {
     let cache_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::env::temp_dir())
         .join("com.edgeagent.app/snapshots");
-    std::fs::create_dir_all(&cache_dir).map_err(|e| format!("创建缓存目录失败: {}", e))?;
+    std::fs::create_dir_all(&cache_dir).map_err(|e| format!("Failed to create cache directory: {}", e))?;
 
     let filename = format!("rtsp_{}_{}.jpg", tool.id, Local::now().format("%Y%m%d_%H%M%S"));
     let path = cache_dir.join(&filename);
@@ -346,15 +346,15 @@ async fn fetch_snapshot_rtsp(tool: &Tool) -> Result<Vec<u8>, String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .output().await
-        .map_err(|e| format!("ffmpeg 执行失败: {}。请确认系统已安装 ffmpeg", e))?;
+        .map_err(|e| format!("ffmpeg execution failed: {}. Please make sure ffmpeg is installed", e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ffmpeg 截图失败: {}", stderr));
+        return Err(format!("ffmpeg snapshot failed: {}", stderr));
     }
 
     let bytes = std::fs::read(&path)
-        .map_err(|e| format!("读取截图文件失败: {}", e))?;
+        .map_err(|e| format!("Failed to read snapshot file: {}", e))?;
 
     // 清理临时文件
     std::fs::remove_file(&path).ok();
@@ -386,10 +386,10 @@ pub async fn test_snapshot(path: web::Path<i64>) -> Result<HttpResponse> {
                 created_at: row.get("created_at")?,
             })
         },
-    ).map_err(|e| ApiError(format!("加载工具失败: {}", e)))?;
+    ).map_err(|e| ApiError(format!("Failed to load tool: {}", e)))?;
 
     let bytes = fetch_snapshot(&tool).await
-        .map_err(|e| ApiError(format!("抓图失败: {}", e)))?;
+        .map_err(|e| ApiError(format!("Snapshot failed: {}", e)))?;
     let b64 = STANDARD.encode(&bytes);
 
     Ok(HttpResponse::Ok().json(ApiResponse::ok(serde_json::json!({
@@ -432,14 +432,14 @@ pub async fn list_channels(path: web::Path<i64>) -> Result<HttpResponse> {
                 created_at: row.get("created_at")?,
             })
         },
-    ).map_err(|e| ApiError(format!("加载工具失败: {}", e)))?;
+    ).map_err(|e| ApiError(format!("Failed to load tool: {}", e)))?;
 
     // RTSP 摄像头不支持通道枚举
     if tool.tool_type == "rtsp_camera" {
         return Ok(HttpResponse::Ok().json(ApiResponse::ok(vec![ChannelInfo {
             index: 1,
             token: "rtsp_main".to_string(),
-            name: Some("RTSP 主码流".to_string()),
+            name: Some("RTSP Main Stream".to_string()),
         }])));
     }
 
@@ -451,10 +451,10 @@ pub async fn list_channels(path: web::Path<i64>) -> Result<HttpResponse> {
         builder = builder.with_credentials(user, pass);
     }
     let session = builder.build().await
-        .map_err(|e| ApiError(format!("ONVIF 连接失败: {}", e)))?;
+        .map_err(|e| ApiError(format!("ONVIF connection failed: {}", e)))?;
 
     let profiles = session.get_profiles().await
-        .map_err(|e| ApiError(format!("获取 Media Profile 失败: {}", e)))?;
+        .map_err(|e| ApiError(format!("Failed to get Media Profile: {}", e)))?;
 
     let channels: Vec<ChannelInfo> = profiles.into_iter().enumerate().map(|(i, p)| {
         ChannelInfo {
@@ -528,7 +528,7 @@ async fn verify_rtsp_with_transport(url: &str, channel: i32, transport: &str) ->
         .unwrap_or_else(|| std::env::temp_dir())
         .join("com.edgeagent.app/snapshots");
     if let Err(e) = std::fs::create_dir_all(&cache_dir) {
-        return (false, None, Some(format!("创建缓存目录失败: {}", e)));
+        return (false, None, Some(format!("Failed to create cache directory: {}", e)));
     }
 
     let filename = format!("probe_{}_{}_{}.jpg", channel, transport, Local::now().format("%H%M%S%3f"));
@@ -550,7 +550,7 @@ async fn verify_rtsp_with_transport(url: &str, channel: i32, transport: &str) ->
         .output().await
     {
         Ok(o) => o,
-        Err(e) => return (false, None, Some(format!("ffmpeg 执行失败: {}", e))),
+        Err(e) => return (false, None, Some(format!("ffmpeg execution failed: {}", e))),
     };
 
     if !output.status.success() {
@@ -569,7 +569,7 @@ async fn verify_rtsp_with_transport(url: &str, channel: i32, transport: &str) ->
         }
         Err(e) => {
             std::fs::remove_file(&path).ok();
-            (false, None, Some(format!("读取截图失败: {}", e)))
+            (false, None, Some(format!("Failed to read snapshot: {}", e)))
         }
     }
 }
@@ -582,19 +582,19 @@ fn extract_ffmpeg_error(stderr: &str) -> String {
     for line in &lines {
         let lower = line.to_lowercase();
         if lower.contains("unauthorized") || lower.contains("401") {
-            return "认证失败：账号或密码错误".to_string();
+            return "Authentication failed: incorrect username or password".to_string();
         }
         if lower.contains("connection refused") {
-            return "连接被拒绝：端口未开放或服务未启动".to_string();
+            return "Connection refused: port not open or service not running".to_string();
         }
         if lower.contains("connection timed out") || lower.contains("timeout") {
-            return "连接超时：设备无响应".to_string();
+            return "Connection timed out: device is not responding".to_string();
         }
         if lower.contains("no route to host") || lower.contains("network is unreachable") {
-            return "网络不可达：设备离线或不在同一网段".to_string();
+            return "Network unreachable: device offline or on a different subnet".to_string();
         }
         if lower.contains("invalid data") || lower.contains("not found") {
-            return "URL 无效：通道或路径不存在".to_string();
+            return "Invalid URL: channel or path does not exist".to_string();
         }
     }
 
@@ -723,7 +723,7 @@ pub async fn probe_device(body: web::Json<ProbeRequest>) -> Result<HttpResponse>
                     url: "".to_string(),
                     success: false,
                     snapshot_base64: None,
-                    error: Some("无法识别设备，请检查：1) 账号密码是否正确；2) RTSP是否开启；3) 通道1-4是否均离线".to_string()),
+                    error: Some("Unable to identify the device. Please check: 1) whether the credentials are correct; 2) whether RTSP is enabled; 3) whether channels 1-4 are all offline".to_string()),
                 }],
                 probe_log,
             })));
@@ -742,7 +742,7 @@ pub async fn probe_device(body: web::Json<ProbeRequest>) -> Result<HttpResponse>
                     url: "".to_string(),
                     success: false,
                     snapshot_base64: None,
-                    error: Some("未找到主码流模板".to_string()),
+                    error: Some("Main stream template not found".to_string()),
                 }],
                 probe_log,
             })));

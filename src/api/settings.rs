@@ -25,10 +25,10 @@ pub async fn get_log_retention() -> Result<HttpResponse> {
     ).unwrap_or(90);
 
     let label = match days {
-        30 => "1个月",
-        90 => "3个月",
-        180 => "半年",
-        _ => "自定义",
+        30 => "1 month",
+        90 => "3 months",
+        180 => "6 months",
+        _ => "Custom",
     };
 
     Ok(HttpResponse::Ok().json(ApiResponse::ok(LogRetentionSetting { days, label: label.to_string() })))
@@ -43,7 +43,7 @@ pub struct UpdateLogRetentionRequest {
 pub async fn update_log_retention(body: web::Json<UpdateLogRetentionRequest>) -> Result<HttpResponse> {
     let days = body.days;
     if ![30, 90, 180].contains(&days) {
-        return Ok(HttpResponse::Ok().json(ApiResponse::<()>::err("保留时间必须是 30/90/180 天".to_string())));
+        return Ok(HttpResponse::Ok().json(ApiResponse::<()>::err("Retention period must be 30/90/180 days".to_string())));
     }
 
     let conn = Connection::open(db_path()).map_err(|e| crate::api::ApiError(e.to_string()))?;
@@ -54,10 +54,10 @@ pub async fn update_log_retention(body: web::Json<UpdateLogRetentionRequest>) ->
     ).map_err(|e| crate::api::ApiError(e.to_string()))?;
 
     let label = match days {
-        30 => "1个月",
-        90 => "3个月",
-        180 => "半年",
-        _ => "自定义",
+        30 => "1 month",
+        90 => "3 months",
+        180 => "6 months",
+        _ => "Custom",
     };
 
     Ok(HttpResponse::Ok().json(ApiResponse::ok(LogRetentionSetting { days, label: label.to_string() })))

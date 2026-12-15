@@ -20,7 +20,7 @@ impl TaskEngine {
     pub async fn new() -> Result<Self, String> {
         let scheduler = JobScheduler::new()
             .await
-            .map_err(|e| format!("创建调度器失败: {}", e))?;
+            .map_err(|e| format!("Failed to create scheduler: {}", e))?;
         Ok(TaskEngine {
             scheduler: Arc::new(Mutex::new(scheduler)),
             first_reload: AtomicBool::new(true),
@@ -99,7 +99,7 @@ impl TaskEngine {
                             continue;
                         }
                     };
-                    sched.add(job).await.map_err(|e| format!("添加任务失败: {}", e))?;
+                    sched.add(job).await.map_err(|e| format!("Failed to add task: {}", e))?;
                     log::info!("场景 [{}] 已加入 cron 调度: {}", scenario.name, trigger_config);
                 }
                 "interval" => {
@@ -112,7 +112,7 @@ impl TaskEngine {
                                 log::error!("场景 [{}] 执行失败: {}", s.name, e);
                             }
                         })
-                    }).map_err(|e| format!("创建间隔任务失败: {}", e))?;
+                    }).map_err(|e| format!("Failed to create interval task: {}", e))?;
                     sched.add(job).await.map_err(|e| e.to_string())?;
                     log::info!("场景 [{}] 已加入 interval 调度: 每 {} 秒", scenario.name, secs);
                 }
@@ -171,7 +171,7 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
             "tool" => {
                 let tool_id = node.config.get("tool_id")
                     .and_then(|v| v.as_i64())
-                    .ok_or_else(|| "工具节点缺少 tool_id".to_string())?;
+                    .ok_or_else(|| "Tool node is missing tool_id".to_string())?;
 
                 let tool = load_tool(tool_id)?;
                 if !tool.enabled {
@@ -180,7 +180,7 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
                         node_type: "tool".to_string(),
                         success: false,
                         output: None,
-                        error: Some("工具已禁用".to_string()),
+                        error: Some("Tool is disabled".to_string()),
                     });
                     continue;
                 }
@@ -254,7 +254,7 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
 
                             let mut req = client
                                 .request(
-                                    method.parse().map_err(|_| "无效的 HTTP 方法".to_string())?,
+                                    method.parse().map_err(|_| "Invalid HTTP method".to_string())?,
                                     url,
                                 )
                                 .json(&payload)
@@ -280,7 +280,7 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
                                         }
                                     }
                                     Err(e) => {
-                                        last_err = format!("请求异常: {}", e);
+                                        last_err = format!("Request error: {}", e);
                                         log::warn!("推送失败 (尝试 {}/{}): {}", attempt, retry, last_err);
                                     }
                                 }
@@ -290,15 +290,15 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
                             }
 
                             if !payload_success {
-                                push_err = Some(format!("推送最终失败 (已重试 {} 次): {}", retry, last_err));
+                                push_err = Some(format!("Push ultimately failed (retried {} times): {}", retry, last_err));
                             }
                         }
                         Err(e) => {
-                            push_err = Some(format!("读取图片失败: {}", e));
+                            push_err = Some(format!("Failed to read image: {}", e));
                         }
                     }
                 } else {
-                    push_err = Some("没有可推送的图片".to_string());
+                    push_err = Some("No image available to push".to_string());
                 }
 
                 node_results.push(NodeResult {
@@ -310,13 +310,13 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
                 });
             }
             _ => {
-                log::warn!("未知节点类型: {}", node.node_type);
+                log::warn!("Unknown node type: {}", node.node_type);
                 node_results.push(NodeResult {
                     node_id: node.node_id.clone(),
                     node_type: node.node_type.clone(),
                     success: false,
                     output: None,
-                    error: Some(format!("未知节点类型: {}", node.node_type)),
+                    error: Some(format!("Unknown node type: {}", node.node_type)),
                 });
             }
         }
@@ -332,7 +332,7 @@ async fn execute_scenario(scenario: &Scenario) -> Result<(), String> {
     let error_msg = if all_success { None } else {
         Some(node_results.iter()
             .filter(|r| !r.success)
-            .map(|r| format!("{}: {}", r.node_id, r.error.as_deref().unwrap_or("未知错误")))
+            .map(|r| format!("{}: {}", r.node_id, r.error.as_deref().unwrap_or("Unknown error")))
             .collect::<Vec<_>>()
             .join("; "))
     };
@@ -363,7 +363,7 @@ fn load_tool(id: i64) -> Result<Tool, String> {
                 created_at: row.get("created_at")?,
             })
         },
-    ).map_err(|e| format!("加载工具失败: {}", e))?;
+    ).map_err(|e| format!("Failed to load tool: {}", e))?;
     Ok(tool)
 }
 
@@ -371,13 +371,13 @@ async fn take_snapshot(tool: &Tool) -> Result<String, String> {
     let cache_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::env::temp_dir())
         .join("com.edgeagent.app/snapshots");
-    std::fs::create_dir_all(&cache_dir).map_err(|e| format!("创建缓存目录失败: {}", e))?;
+    std::fs::create_dir_all(&cache_dir).map_err(|e| format!("Failed to create cache directory: {}", e))?;
 
     let filename = format!("tool{}_{}.jpg", tool.id, Local::now().format("%Y%m%d_%H%M%S"));
     let path = cache_dir.join(&filename);
 
     let bytes = crate::api::tool::fetch_snapshot(tool).await?;
-    std::fs::write(&path, bytes).map_err(|e| format!("保存快照失败: {}", e))?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Failed to save snapshot: {}", e))?;
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -415,7 +415,7 @@ pub async fn run_scenario_manual(scenario_id: i64) -> Result<(), String> {
                 updated_at: row.get("updated_at")?,
             })
         },
-    ).map_err(|e| format!("查询场景失败: {}", e))?;
+    ).map_err(|e| format!("Failed to query scenario: {}", e))?;
 
     execute_scenario(&scenario).await
 }

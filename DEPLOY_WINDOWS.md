@@ -50,7 +50,7 @@ mkdir edge-agent-windows
 Copy-Item target\x86_64-pc-windows-msvc\release\edge-agent.exe edge-agent-windows\
 
 # 打压缩包
-Compress-Archive -Path edge-agent-windows\* -DestinationPath edge-agent-v0.2.0-windows.zip
+Compress-Archive -Path edge-agent-windows\* -DestinationPath edge-agent-v0.2.2-windows.zip
 ```
 
 **使用方式**：解压 → 双击 `edge-agent.exe` → 浏览器访问 `http://localhost:8080`
@@ -84,16 +84,16 @@ cargo wix init
 cargo wix --target x86_64-pc-windows-msvc
 ```
 
-产物：`target\wix\edge-agent-0.2.0-x86_64.msi`
+产物：`target\wix\edge-agent-0.2.2-x86_64.msi`
 
 ### 4. 静默安装（可选）
 
 ```powershell
 # 静默安装到默认路径
-msiexec /i edge-agent-0.2.0-x86_64.msi /qn
+msiexec /i edge-agent-0.2.2-x86_64.msi /qn
 
 # 静默卸载
-msiexec /x edge-agent-0.2.0-x86_64.msi /qn
+msiexec /x edge-agent-0.2.2-x86_64.msi /qn
 ```
 
 ---

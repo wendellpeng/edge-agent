@@ -12,13 +12,13 @@ function addNew() { form.value = { id: "", service: "", username: "", password: 
 
 async function save() {
   try { await api.saveCredential(form.value); showForm.value = false; await load(); }
-  catch (e) { alert("保存失败: " + e); }
+  catch (e) { alert("Save failed: " + e); }
 }
 
 async function remove(cred) {
-  if (!confirm("确定删除此凭据？")) return;
+  if (!confirm("Delete this credential?")) return;
   try { await api.deleteCredential(cred.id, cred.username); await load(); }
-  catch (e) { alert("删除失败: " + e); }
+  catch (e) { alert("Delete failed: " + e); }
 }
 
 onMounted(load);
@@ -26,41 +26,41 @@ onMounted(load);
 
 <template>
   <div>
-    <header><h1>凭据管理</h1><p class="sub">摄像头登录凭据（密码存系统钥匙串）</p></header>
+    <header><h1>Credentials</h1><p class="sub">Camera login credentials (passwords stored in the system keychain)</p></header>
     <section class="toolbar">
-      <button @click="addNew">+ 添加凭据</button>
-      <button class="btn-secondary" @click="load">刷新</button>
+      <button @click="addNew">+ Add Credential</button>
+      <button class="btn-secondary" @click="load">Refresh</button>
     </section>
 
     <div v-if="showForm" class="modal-overlay" @click.self="showForm = false">
       <div class="modal">
-        <h3>添加凭据</h3>
+        <h3>Add Credential</h3>
         <div class="form-grid">
-          <div class="field"><label>凭据ID</label><input v-model="form.id" placeholder="如：cam-admin" /></div>
-          <div class="field"><label>服务标识</label><input v-model="form.service" placeholder="如：hikvision" /></div>
-          <div class="field"><label>用户名</label><input v-model="form.username" placeholder="admin" /></div>
-          <div class="field"><label>密码</label><input type="password" v-model="form.password" /></div>
+          <div class="field"><label>Credential ID</label><input v-model="form.id" placeholder="e.g. cam-admin" /></div>
+          <div class="field"><label>Service</label><input v-model="form.service" placeholder="e.g. hikvision" /></div>
+          <div class="field"><label>Username</label><input v-model="form.username" placeholder="admin" /></div>
+          <div class="field"><label>Password</label><input type="password" v-model="form.password" /></div>
         </div>
         <div class="modal-actions">
-          <button @click="save">保存</button>
-          <button class="btn-secondary" @click="showForm = false">取消</button>
+          <button @click="save">Save</button>
+          <button class="btn-secondary" @click="showForm = false">Cancel</button>
         </div>
       </div>
     </div>
 
     <table class="data-table">
-      <thead><tr><th>ID</th><th>服务</th><th>用户名</th><th>创建时间</th><th>操作</th></tr></thead>
+      <thead><tr><th>ID</th><th>Service</th><th>Username</th><th>Created At</th><th>Actions</th></tr></thead>
       <tbody>
         <tr v-for="c in credentials" :key="c.id">
           <td>{{ c.id }}</td>
           <td>{{ c.service }}</td>
           <td>{{ c.username }}</td>
-          <td>{{ new Date(c.created_at).toLocaleString() }}</td>
-          <td><button class="btn-small btn-danger" @click="remove(c)">删除</button></td>
+          <td>{{ new Date(c.created_at).toLocaleString("en-US") }}</td>
+          <td><button class="btn-small btn-danger" @click="remove(c)">Delete</button></td>
         </tr>
       </tbody>
     </table>
-    <p v-if="!credentials.length" class="empty">暂无凭据</p>
+    <p v-if="!credentials.length" class="empty">No credentials yet</p>
   </div>
 </template>
 

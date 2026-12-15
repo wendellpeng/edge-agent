@@ -19,3 +19,6 @@ Thumbs.db
 
 # RustEmbed 缓存
 frontend/.vite/
+
+# WorkBuddy 本地数据（非项目源码）
+.workbuddy/

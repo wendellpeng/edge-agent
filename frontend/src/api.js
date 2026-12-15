@@ -17,10 +17,10 @@ async function request(method, path, body) {
 }
 
 export const api = {
-  // 工具发现
+  // Tool discovery
   discoverTools: (timeout) => request("GET", `/api/tools/discover?timeout=${timeout}`),
 
-  // 工具管理
+  // Tool management
   listTools: () => request("GET", "/api/tools"),
   addTool: (tool) => request("POST", "/api/tools", tool),
   updateTool: (id, tool) => request("PUT", `/api/tools/${id}`, tool),
@@ -32,17 +32,17 @@ export const api = {
   probeDevice: (params) => request("POST", "/api/tools/probe", params),
   verifyRtspUrl: (params) => request("POST", "/api/tools/verify-url", params),
 
-  // 场景
+  // Scenarios
   listScenarios: () => request("GET", "/api/scenarios"),
   addScenario: (s) => request("POST", "/api/scenarios", s),
   updateScenario: (id, s) => request("PUT", `/api/scenarios/${id}`, s),
   deleteScenario: (id) => request("DELETE", `/api/scenarios/${id}`),
   runScenario: (id) => request("POST", `/api/scenarios/${id}/run`),
 
-  // 任务
+  // Tasks
   listTasks: () => request("GET", "/api/tasks"),
 
-  // 设置
+  // Settings
   getLogRetention: () => request("GET", "/api/settings/log-retention"),
   updateLogRetention: (params) => request("PUT", "/api/settings/log-retention", params),
 };

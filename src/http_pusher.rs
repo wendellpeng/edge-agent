@@ -26,7 +26,7 @@ pub async fn push_result(
 
     let mut req = client
         .request(
-            config.method.parse().map_err(|_| "无效的 HTTP 方法".to_string())?,
+            config.method.parse().map_err(|_| "Invalid HTTP method".to_string())?,
             &config.url,
         )
         .json(&payload)
@@ -56,7 +56,7 @@ pub async fn push_result(
                 }
             }
             Err(e) => {
-                last_err = format!("请求异常: {}", e);
+                last_err = format!("Request error: {}", e);
                 log::warn!("推送失败 (尝试 {}/{}): {}", attempt, retry, last_err);
             }
         }
@@ -66,5 +66,5 @@ pub async fn push_result(
         }
     }
 
-    Err(format!("推送最终失败 (已重试 {} 次): {}", retry, last_err))
+    Err(format!("Push ultimately failed (retried {} times): {}", retry, last_err))
 }
