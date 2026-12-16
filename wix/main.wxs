@@ -32,6 +32,11 @@
             <File Id="EdgeAgentTrayEXE" Name="edge-agent-tray.exe" Source="target\$(var.Profile)\edge-agent-tray.exe" KeyPath="yes" />
           </Component>
 
+          <!-- Bundled ffmpeg (used for RTSP snapshot / stream probing) -->
+          <Component Id="FFmpegBinary" Guid="B1A2C3D4-E5F6-7890-ABCD-EF1234567896">
+            <File Id="FFmpegEXE" Name="ffmpeg.exe" Source="target\$(var.Profile)\ffmpeg.exe" KeyPath="yes" />
+          </Component>
+
           <!-- Tray Auto-start Registry -->
           <Component Id="TrayStartup" Guid="B1A2C3D4-E5F6-7890-ABCD-EF1234567893">
             <RegistryValue Root="HKCU"
@@ -136,6 +141,7 @@
     <Feature Id="MainFeature" Title="Edge Agent" Level="1">
       <ComponentRef Id="MainBinary" />
       <ComponentRef Id="TrayBinary" />
+      <ComponentRef Id="FFmpegBinary" />
       <ComponentRef Id="TrayStartup" />
       <ComponentRef Id="ApplicationShortcut" />
       <ComponentRef Id="DesktopShortcut" />

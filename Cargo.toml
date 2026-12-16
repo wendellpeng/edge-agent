@@ -1,6 +1,6 @@
 [package]
 name = "edge-agent"
-version = "0.2.2"
+version = "0.2.3"
 description = "Edge data collection agent: ONVIF camera discovery, snapshot, LLM analysis, HTTP push"
 edition = "2021"
 authors = ["Wendell <wendellpeng@gmail.com>"]

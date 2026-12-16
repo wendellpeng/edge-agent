@@ -1,7 +1,7 @@
 # 视觉巡检智能体 · Windows 部署打包指南
 
 > 适用平台：Windows 10 / Windows 11（x86_64）
-> 输出物：单文件 `edge-agent.exe` 或 `.msi` 安装包
+> 输出物：`.msi` 安装包 / ZIP 绿色包（均内置 ffmpeg.exe，无需在目标机器单独安装 ffmpeg）
 
 ---
 
@@ -109,6 +109,16 @@ rustflags = ["-C", "target-feature=+crt-static"]
 ```
 
 效果：编译后的 `edge-agent.exe` **不依赖** `vcruntime140.dll`，在干净的 Windows 机器上也能直接运行。
+
+### 内置 ffmpeg（RTSP 抓图/探测）
+
+抓图与 RTSP 探测依赖 `ffmpeg`。MSI 与 ZIP 包**已内置** `ffmpeg.exe`：
+- MSI 安装到 `C:\Program Files\Edge Agent\ffmpeg.exe`
+- ZIP 包解压后 `ffmpeg.exe` 与主程序同目录
+
+程序启动时优先使用 exe 同目录的 `ffmpeg.exe`，找不到时才回退到系统 PATH。因此目标机器**无需单独安装 ffmpeg**。
+
+构建打包时由 `build-windows.ps1` / GitHub Actions 自动下载 gyan.dev 的 essentials 静态构建，放到 `target\release\ffmpeg.exe`，无需手动准备。
 
 ### 数据库与缓存路径
 

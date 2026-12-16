@@ -9,6 +9,23 @@ use chrono::Local;
 use rusqlite::Connection;
 use std::sync::Arc;
 
+/// Resolve the ffmpeg executable: prefer the copy bundled next to our own
+/// binary (the Windows MSI installs ffmpeg.exe into the same folder), then
+/// fall back to ffmpeg on PATH for developer / local installs.
+fn ffmpeg_command() -> tokio::process::Command {
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" })))
+        .filter(|p| p.is_file());
+    match bundled {
+        Some(path) => {
+            log::debug!("Using bundled ffmpeg: {}", path.display());
+            tokio::process::Command::new(path)
+        }
+        None => tokio::process::Command::new("ffmpeg"),
+    }
+}
+
 #[get("/api/tools")]
 pub async fn list_tools() -> Result<HttpResponse> {
     let conn = Connection::open(db_path()).map_err(|e| ApiError(e.to_string()))?;
@@ -333,7 +350,7 @@ async fn fetch_snapshot_rtsp(tool: &Tool) -> Result<Vec<u8>, String> {
     let path = cache_dir.join(&filename);
 
     // 使用 ffmpeg 截取一帧
-    let output = tokio::process::Command::new("ffmpeg")
+    let output = ffmpeg_command()
         .args(&[
             "-y",
             "-rtsp_transport", "tcp",
@@ -534,7 +551,7 @@ async fn verify_rtsp_with_transport(url: &str, channel: i32, transport: &str) ->
     let filename = format!("probe_{}_{}_{}.jpg", channel, transport, Local::now().format("%H%M%S%3f"));
     let path = cache_dir.join(&filename);
 
-    let output = match tokio::process::Command::new("ffmpeg")
+    let output = match ffmpeg_command()
         .args(&[
             "-y",
             "-rtsp_transport", transport,

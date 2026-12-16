@@ -15,8 +15,14 @@
 param(
     [switch]$ZipOnly,
     [switch]$SkipFrontendBuild,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$SkipFfmpegDownload
 )
+
+# Static ffmpeg build (gyan.dev essentials) bundled with the installer so
+# RTSP snapshot / stream probing works on machines without a system ffmpeg.
+$FFmpegUrl  = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+$FFmpegHash = ''  # optional SHA256 pin; left empty to accept the current release
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -94,6 +100,40 @@ if (-not $SkipFrontendBuild) {
     Write-Step '2/4 Skipping frontend build'
 }
 
+# ---------------------------------------------------------------- ffmpeg
+if (-not $SkipFfmpegDownload) {
+    Write-Step 'Fetching bundled ffmpeg.exe'
+    $ffmpegExe = Join-Path $TargetDir 'ffmpeg.exe'
+    if (Test-Path $ffmpegExe) {
+        Write-Ok "ffmpeg.exe already present: $ffmpegExe (use -SkipFfmpegDownload to reuse)"
+    } else {
+        New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+        $tmpRoot = Join-Path $env:TEMP "edge-agent-ffmpeg-$Version"
+        $zipPath = Join-Path $tmpRoot 'ffmpeg.zip'
+        New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+        Write-Host "Downloading $FFmpegUrl" -ForegroundColor DarkGray
+        Invoke-WebRequest -Uri $FFmpegUrl -OutFile $zipPath -UseBasicParsing
+        if ($FFmpegHash) {
+            $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash
+            if ($actual -ne $FFmpegHash) { throw "ffmpeg SHA256 mismatch: $actual" }
+        }
+        $expandRoot = Join-Path $tmpRoot 'expanded'
+        if (Test-Path $expandRoot) { Remove-Item $expandRoot -Recurse -Force }
+        Expand-Archive -Path $zipPath -DestinationPath $expandRoot -Force
+        $srcExe = Get-ChildItem -Path $expandRoot -Recurse -Filter 'ffmpeg.exe' -File | Select-Object -First 1
+        if (-not $srcExe) { throw 'ffmpeg.exe not found in downloaded archive' }
+        Copy-Item $srcExe.FullName $ffmpegExe -Force
+        Write-Ok ("ffmpeg.exe staged: " + (Split-Path $srcExe.FullName -Leaf))
+        Remove-Item $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} else {
+    Write-Step 'Skipping ffmpeg download'
+    $ffmpegExe = Join-Path $TargetDir 'ffmpeg.exe'
+}
+if (-not (Test-Path $ffmpegExe)) {
+    throw "ffmpeg.exe missing at $ffmpegExe - required for RTSP snapshot. Re-run without -SkipFfmpegDownload."
+}
+
 # ---------------------------------------------------------------- binaries
 Write-Step '3/4 Compiling Windows binaries'
 Push-Location $ProjectRoot
@@ -114,8 +154,9 @@ if ($ZipOnly) {
     Write-Step '4/4 Building ZIP package'
     $stage = Join-Path $OutDir "edge-agent-$Version-windows-x86_64"
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    Copy-Item $agentExe $stage -Force
-    Copy-Item $trayExe  $stage -Force
+    Copy-Item $agentExe   $stage -Force
+    Copy-Item $trayExe    $stage -Force
+    Copy-Item $ffmpegExe  $stage -Force
     $zip = Join-Path $OutDir "edge-agent-$Version-windows-x86_64.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip

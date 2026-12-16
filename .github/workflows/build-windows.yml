@@ -42,6 +42,23 @@ jobs:
       - name: Build Windows Binaries
         run: cargo build --release
 
+      - name: Bundle ffmpeg.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          $tmp = Join-Path $env:TEMP 'edge-agent-ffmpeg'
+          $zip = Join-Path $tmp 'ffmpeg.zip'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $expand = Join-Path $tmp 'expanded'
+          Expand-Archive -Path $zip -DestinationPath $expand -Force
+          $ffmpeg = Get-ChildItem -Path $expand -Recurse -Filter 'ffmpeg.exe' -File | Select-Object -First 1
+          if (-not $ffmpeg) { throw 'ffmpeg.exe not found in archive' }
+          Copy-Item $ffmpeg.FullName 'target\release\ffmpeg.exe' -Force
+          Get-Item 'target\release\ffmpeg.exe' | Select-Object FullName, Length
+
       - name: Build MSI Installer
         run: cargo wix --nocapture
 
@@ -58,6 +75,7 @@ jobs:
           path: |
             target/release/edge-agent.exe
             target/release/edge-agent-tray.exe
+            target/release/ffmpeg.exe
 
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -67,5 +85,6 @@ jobs:
             target/wix/*.msi
             target/release/edge-agent.exe
             target/release/edge-agent-tray.exe
+            target/release/ffmpeg.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
