@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// Resolve the ffmpeg executable: prefer the copy bundled next to our own
 /// binary (the Windows MSI installs ffmpeg.exe into the same folder), then
 /// fall back to ffmpeg on PATH for developer / local installs.
-fn ffmpeg_command() -> tokio::process::Command {
+pub(crate) fn ffmpeg_command() -> tokio::process::Command {
     let bundled = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" })))
@@ -26,29 +26,32 @@ fn ffmpeg_command() -> tokio::process::Command {
     }
 }
 
+pub fn row_to_tool(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
+    Ok(Tool {
+        id: row.get("id")?,
+        tool_type: row.get("tool_type")?,
+        endpoint: row.get("endpoint")?,
+        xaddr: row.get("xaddr")?,
+        name: row.get("name")?,
+        location: row.get("location")?,
+        username: row.get("username")?,
+        password: row.get("password")?,
+        channel: row.get("channel").unwrap_or(1),
+        brand: row.get("brand").ok(),
+        enabled: row.get::<_, i32>("enabled")? == 1,
+        created_at: row.get("created_at")?,
+    })
+}
+
 #[get("/api/tools")]
 pub async fn list_tools() -> Result<HttpResponse> {
     let conn = Connection::open(db_path()).map_err(|e| ApiError(e.to_string()))?;
     let mut stmt = conn.prepare("SELECT * FROM tools ORDER BY created_at DESC")
         .map_err(|e| ApiError(e.to_string()))?;
 
-    let tools = stmt.query_map([], |row| {
-        Ok(Tool {
-            id: row.get("id")?,
-            tool_type: row.get("tool_type")?,
-            endpoint: row.get("endpoint")?,
-            xaddr: row.get("xaddr")?,
-            name: row.get("name")?,
-            location: row.get("location")?,
-            username: row.get("username")?,
-            password: row.get("password")?,
-            channel: row.get("channel").unwrap_or(1),
-            brand: row.get("brand").ok(),
-            enabled: row.get::<_, i32>("enabled")? == 1,
-            created_at: row.get("created_at")?,
-        })
-    }).map_err(|e| ApiError(e.to_string()))?
-    .collect::<Result<Vec<_>, _>>().map_err(|e| ApiError(e.to_string()))?;
+    let tools = stmt.query_map([], row_to_tool)
+        .map_err(|e| ApiError(e.to_string()))?
+        .collect::<Result<Vec<_>, _>>().map_err(|e| ApiError(e.to_string()))?;
 
     Ok(HttpResponse::Ok().json(ApiResponse::ok(tools)))
 }
@@ -387,22 +390,7 @@ pub async fn test_snapshot(path: web::Path<i64>) -> Result<HttpResponse> {
     let tool: Tool = conn.query_row(
         "SELECT * FROM tools WHERE id = ?1",
         [*path],
-        |row| {
-            Ok(Tool {
-                id: row.get("id")?,
-                tool_type: row.get("tool_type")?,
-                endpoint: row.get("endpoint")?,
-                xaddr: row.get("xaddr")?,
-                name: row.get("name")?,
-                location: row.get("location")?,
-                username: row.get("username")?,
-                password: row.get("password")?,
-                channel: row.get("channel").unwrap_or(1),
-                brand: row.get("brand").ok(),
-                enabled: row.get::<_, i32>("enabled")? == 1,
-                created_at: row.get("created_at")?,
-            })
-        },
+        row_to_tool,
     ).map_err(|e| ApiError(format!("Failed to load tool: {}", e)))?;
 
     let bytes = fetch_snapshot(&tool).await
@@ -433,22 +421,7 @@ pub async fn list_channels(path: web::Path<i64>) -> Result<HttpResponse> {
     let tool: Tool = conn.query_row(
         "SELECT * FROM tools WHERE id = ?1",
         [*path],
-        |row| {
-            Ok(Tool {
-                id: row.get("id")?,
-                tool_type: row.get("tool_type")?,
-                endpoint: row.get("endpoint")?,
-                xaddr: row.get("xaddr")?,
-                name: row.get("name")?,
-                location: row.get("location")?,
-                username: row.get("username")?,
-                password: row.get("password")?,
-                channel: row.get("channel").unwrap_or(1),
-                brand: row.get("brand").ok(),
-                enabled: row.get::<_, i32>("enabled")? == 1,
-                created_at: row.get("created_at")?,
-            })
-        },
+        row_to_tool,
     ).map_err(|e| ApiError(format!("Failed to load tool: {}", e)))?;
 
     // RTSP 摄像头不支持通道枚举

@@ -4,8 +4,7 @@ const route = useRoute();
 
 const navItems = [
   { path: "/tools", label: "Device Access" },
-  { path: "/scenarios", label: "Scenarios" },
-  { path: "/tasks", label: "Task Monitor" },
+  { path: "/access", label: "Access Configuration" },
 ];
 </script>
 

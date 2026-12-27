@@ -1,7 +1,5 @@
-pub mod credential;
-pub mod scenario;
-pub mod settings;
-pub mod task;
+pub mod access;
+pub mod mock_rtsp;
 pub mod tool;
 
 use actix_web::{HttpResponse, ResponseError};

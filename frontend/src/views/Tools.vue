@@ -33,6 +33,15 @@ const manualUrl = ref("");
 const manualVerifying = ref(false);
 const manualResult = ref(null);
 
+// Local video -> mock RTSP stream
+const showMock = ref(false);
+const mockStatus = ref(null);
+const mockBusy = ref(false);
+const mockUploading = ref(false);
+const mockFps = ref(15);
+const mockPort = ref(8554);
+const mockPath = ref("");
+
 const form = ref({
   id: 0, tool_type: "rtsp_camera", name: "", endpoint: "", xaddr: "",
   location: "", username: "", password: "", channel: 1, brand: "", enabled: true,
@@ -246,6 +255,91 @@ onMounted(() => {
   load();
   loadTemplates();
 });
+
+// ===================== Local video -> mock RTSP =====================
+
+async function openMock() {
+  showMock.value = true;
+  await refreshMock();
+}
+
+async function refreshMock() {
+  try {
+    mockStatus.value = await api.getMockRtspStatus();
+    if (mockStatus.value?.running) {
+      mockPath.value = mockStatus.value.file_path || mockPath.value;
+      mockFps.value = mockStatus.value.fps || mockFps.value;
+      mockPort.value = mockStatus.value.port || mockPort.value;
+    }
+  } catch (e) {
+    mockStatus.value = null;
+  }
+}
+
+async function onMockFile(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  mockUploading.value = true;
+  try {
+    const res = await api.uploadMockVideo(file);
+    mockPath.value = res.file_path;
+  } catch (err) {
+    alert("Upload failed: " + err);
+  } finally {
+    mockUploading.value = false;
+    e.target.value = "";
+  }
+}
+
+async function startMock() {
+  if (!mockPath.value.trim()) {
+    alert("Please choose a local video file first");
+    return;
+  }
+  mockBusy.value = true;
+  try {
+    mockStatus.value = await api.startMockRtsp({
+      file_path: mockPath.value.trim(),
+      port: Number(mockPort.value) || 8554,
+      fps: Number(mockFps.value) || 15,
+    });
+  } catch (e) {
+    alert("Start failed: " + e);
+  } finally {
+    mockBusy.value = false;
+  }
+}
+
+async function stopMock() {
+  mockBusy.value = true;
+  try {
+    mockStatus.value = await api.stopMockRtsp();
+  } catch (e) {
+    alert("Stop failed: " + e);
+  } finally {
+    mockBusy.value = false;
+  }
+}
+
+function useMockAsTool() {
+  if (!mockStatus.value?.rtsp_url) return;
+  form.value = {
+    id: 0,
+    tool_type: "rtsp_camera",
+    name: "Mock Video Camera",
+    endpoint: mockStatus.value.rtsp_url,
+    xaddr: "",
+    location: "Local video mock",
+    username: "",
+    password: "",
+    channel: 1,
+    brand: "",
+    enabled: true,
+  };
+  editing.value = null;
+  showMock.value = false;
+  showForm.value = true;
+}
 </script>
 
 <template>
@@ -254,6 +348,7 @@ onMounted(() => {
     <section class="toolbar">
       <button @click="addNew">+ Add Tool</button>
       <button class="btn-secondary" @click="openDiscover">Scan LAN</button>
+      <button class="btn-secondary" @click="openMock">Local Video → RTSP</button>
       <button class="btn-secondary" @click="load">Refresh</button>
     </section>
 
@@ -425,6 +520,52 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- Local video -> mock RTSP modal -->
+    <div v-if="showMock" class="modal-overlay" @click.self="showMock = false">
+      <div class="modal">
+        <h3>Local Video → Mock RTSP Stream</h3>
+        <p class="sub" style="margin-bottom:12px;">
+          Play a local recording as an RTSP camera stream, so capture tests work without a real camera.
+        </p>
+        <div class="form-grid">
+          <div class="field full">
+            <label>Local video file</label>
+            <input type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.ts,.flv,.m4v" :disabled="mockUploading" @change="onMockFile" />
+            <span v-if="mockUploading" class="mock-hint">Uploading…</span>
+            <span v-else-if="mockPath" class="mock-hint">File: {{ mockPath }}</span>
+          </div>
+          <div class="field">
+            <label>RTSP port</label>
+            <input v-model.number="mockPort" type="number" min="1" max="65535" />
+          </div>
+          <div class="field">
+            <label>Playback FPS</label>
+            <input v-model.number="mockFps" type="number" min="1" max="60" />
+          </div>
+        </div>
+        <div class="modal-actions mock-actions">
+          <div>
+            <span v-if="mockStatus?.running" class="badge badge-green">Running</span>
+            <span v-else class="badge badge-gray">Stopped</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button :disabled="mockBusy || mockUploading || !mockPath" @click="startMock">
+              {{ mockStatus?.running ? "Restart" : "Start" }}
+            </button>
+            <button class="btn-secondary" :disabled="mockBusy || !mockStatus?.running" @click="stopMock">Stop</button>
+            <button class="btn-secondary" @click="showMock = false">Close</button>
+          </div>
+        </div>
+        <div v-if="mockStatus?.running" class="mock-url-box">
+          <div class="info-row"><span class="info-label">RTSP URL:</span><span class="info-value">{{ mockStatus.rtsp_url }}</span></div>
+          <div class="info-row"><span class="info-label">Stream:</span><span class="info-value">{{ mockStatus.frame_count }} frames · {{ mockStatus.fps }} fps</span></div>
+          <div style="margin-top:10px;">
+            <button class="btn-small btn-wizard" @click="useMockAsTool">Use as RTSP Tool</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Tool list -->
     <div class="tool-list">
       <div v-for="t in tools" :key="t.id" class="tool-card">
@@ -493,6 +634,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .badge-red { background: rgba(244,67,54,0.15); color: #f44336; }
 .empty { color: #666; padding: 40px; text-align: center; }
 .hint-box { background: rgba(255,193,7,0.1); border: 1px solid rgba(255,193,7,0.3); border-radius: 8px; padding: 12px 16px; font-size: 13px; color: #ffc107; margin-bottom: 16px; line-height: 1.6; }
+.mock-hint { font-size: 12px; color: #888; word-break: break-all; }
+.mock-actions { justify-content: space-between; align-items: center; }
+.mock-url-box { margin-top: 14px; background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 12px; }
 
 /* Wizard styles */
 .wizard-step { margin-top: 16px; }

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CameraDiscovery {
@@ -33,81 +32,6 @@ pub struct Tool {
 }
 
 fn default_channel() -> i32 { 1 }
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[allow(dead_code)]
-pub struct CredentialMeta {
-    pub id: String,
-    pub service: String,
-    pub username: String,
-    pub created_at: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[allow(dead_code)]
-pub struct CredentialInput {
-    pub id: String,
-    pub service: String,
-    pub username: String,
-    pub password: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct PipelineNode {
-    pub node_id: String,
-    pub node_type: String,
-    pub config: serde_json::Value,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Scenario {
-    #[serde(default)]
-    pub id: i64,
-    pub name: String,
-    pub enabled: bool,
-    pub pipeline: Vec<PipelineNode>,
-    #[serde(default)]
-    pub created_at: String,
-    #[serde(default)]
-    pub updated_at: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[allow(dead_code)]
-pub struct PushConfig {
-    pub url: String,
-    pub method: String,
-    pub headers: Option<HashMap<String, String>>,
-    pub timeout_secs: Option<u64>,
-    pub retry_count: Option<u32>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct TaskLog {
-    pub id: i64,
-    pub scenario_id: i64,
-    pub scenario_name: String,
-    pub status: String,
-    pub started_at: String,
-    pub completed_at: Option<String>,
-    pub result: Option<String>,
-    pub error_msg: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TaskResult {
-    pub scenario_id: i64,
-    pub node_results: Vec<NodeResult>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct NodeResult {
-    pub node_id: String,
-    pub node_type: String,
-    pub success: bool,
-    pub output: Option<String>,
-    pub error: Option<String>,
-}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ApiResponse<T> {

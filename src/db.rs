@@ -85,32 +85,6 @@ pub fn init_db() -> SqlResult<Connection> {
         log::info!("tools 表凭据迁移完成");
     }
 
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS scenarios (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            name            TEXT NOT NULL,
-            enabled         INTEGER DEFAULT 1,
-            pipeline        TEXT NOT NULL,
-            created_at      TEXT NOT NULL,
-            updated_at      TEXT NOT NULL
-        )",
-        [],
-    )?;
-
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS task_logs (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            scenario_id     INTEGER NOT NULL,
-            scenario_name   TEXT NOT NULL,
-            status          TEXT NOT NULL,
-            started_at      TEXT NOT NULL,
-            completed_at    TEXT,
-            result          TEXT,
-            error_msg       TEXT
-        )",
-        [],
-    )?;
-
     // 配置表
     conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (
@@ -133,14 +107,23 @@ pub fn init_db() -> SqlResult<Connection> {
         )?;
     }
 
+    // 初始化云端 WebSocket 接入配置默认值
+    let now = chrono::Local::now().to_rfc3339();
+    for (key, value) in [
+        ("ws_url", ""),
+        ("ws_account", ""),
+        ("ws_password", ""),
+        ("ws_enabled", "true"),
+        ("ws_blur_enabled", "true"),
+    ] {
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)",
+            rusqlite::params![key, value, now],
+        )?;
+    }
+
     // 兼容旧表：从 cameras 迁移到 tools
     migrate_cameras_to_tools(&conn)?;
-
-    // 修复已有场景中错误的 cron 表达式（缺少空格：*/4* → */4）
-    fix_cron_expressions(&conn)?;
-
-    // 兼容旧表：旧 scenarios 表结构迁移
-    migrate_old_scenarios(&conn)?;
 
     Ok(conn)
 }
@@ -164,60 +147,5 @@ fn migrate_cameras_to_tools(conn: &Connection) -> SqlResult<()> {
     )?;
     conn.execute("DROP TABLE cameras", [])?;
     log::info!("cameras -> tools 迁移完成");
-    Ok(())
-}
-
-fn migrate_old_scenarios(conn: &Connection) -> SqlResult<()> {
-    // 检查旧字段是否存在
-    let has_old_cols: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM pragma_table_info('scenarios') WHERE name IN ('trigger_type', 'camera_ids')",
-        [],
-        |row| row.get(0),
-    )?;
-    if has_old_cols == 0 { return Ok(()); }
-
-    log::info!("检测到旧版 scenarios 表结构，清理旧字段...");
-    // SQLite 不支持 DROP COLUMN，需要重建表
-    conn.execute("BEGIN", [])?;
-    conn.execute(
-        "CREATE TABLE scenarios_new (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            name            TEXT NOT NULL,
-            enabled         INTEGER DEFAULT 1,
-            pipeline        TEXT NOT NULL DEFAULT '[]',
-            created_at      TEXT NOT NULL,
-            updated_at      TEXT NOT NULL
-        )",
-        [],
-    )?;
-    conn.execute("INSERT INTO scenarios_new (id, name, enabled, pipeline, created_at, updated_at) SELECT id, name, enabled, '[]', created_at, updated_at FROM scenarios", [])?;
-    conn.execute("DROP TABLE scenarios", [])?;
-    conn.execute("ALTER TABLE scenarios_new RENAME TO scenarios", [])?;
-    conn.execute("COMMIT", [])?;
-    log::info!("scenarios 表结构迁移完成");
-    Ok(())
-}
-
-/// 修复已有场景中格式错误的 cron 表达式
-/// 例如："0 */4* * *" → "0 */4 * * *"
-fn fix_cron_expressions(conn: &Connection) -> SqlResult<()> {
-    let mut stmt = conn.prepare("SELECT id, pipeline FROM scenarios")?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, i64>("id")?, row.get::<_, String>("pipeline")?))
-    })?;
-
-    for row in rows {
-        let (id, pipeline_str) = row?;
-        if pipeline_str.contains("*/4*") || pipeline_str.contains("* * * * * *") {
-            let fixed = pipeline_str
-                .replace("*/4*", "*/4 ")
-                .replace("* * * * * *", "* * * * *");
-            conn.execute(
-                "UPDATE scenarios SET pipeline = ?1 WHERE id = ?2",
-                [&fixed, &id.to_string()],
-            )?;
-            log::info!("修复场景 #{} 的 cron 表达式: {}", id, fixed);
-        }
-    }
     Ok(())
 }

@@ -32,17 +32,26 @@ export const api = {
   probeDevice: (params) => request("POST", "/api/tools/probe", params),
   verifyRtspUrl: (params) => request("POST", "/api/tools/verify-url", params),
 
-  // Scenarios
-  listScenarios: () => request("GET", "/api/scenarios"),
-  addScenario: (s) => request("POST", "/api/scenarios", s),
-  updateScenario: (id, s) => request("PUT", `/api/scenarios/${id}`, s),
-  deleteScenario: (id) => request("DELETE", `/api/scenarios/${id}`),
-  runScenario: (id) => request("POST", `/api/scenarios/${id}/run`),
+  // Access configuration
+  getAccess: () => request("GET", "/api/settings/access"),
+  updateAccess: (cfg) => request("PUT", "/api/settings/access", cfg),
+  getAccessStatus: () => request("GET", "/api/settings/access/status"),
+  reconnectAccess: () => request("POST", "/api/settings/access/reconnect"),
 
-  // Tasks
-  listTasks: () => request("GET", "/api/tasks"),
-
-  // Settings
-  getLogRetention: () => request("GET", "/api/settings/log-retention"),
-  updateLogRetention: (params) => request("PUT", "/api/settings/log-retention", params),
+  // Local video -> mock RTSP stream (testing without real cameras)
+  getMockRtspStatus: () => request("GET", "/api/mock-rtsp/status"),
+  startMockRtsp: (params) => request("POST", "/api/mock-rtsp/start", params),
+  stopMockRtsp: () => request("POST", "/api/mock-rtsp/stop"),
+  uploadMockVideo: async (file) => {
+    const resp = await fetch(`/api/mock-rtsp/upload?filename=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    return data.data;
+  },
 };

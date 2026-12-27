@@ -1,12 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod api;
-mod credential_store;
 mod db;
-mod http_pusher;
+mod gateway_auth;
+mod md5;
 mod models;
+mod privacy;
+mod rtsp_mock;
 mod strix;
-mod task_engine;
+mod ws_client;
 
 #[cfg(windows)]
 mod service;
@@ -15,7 +17,7 @@ use actix_cors::Cors;
 use actix_web::{middleware, web, App, HttpServer};
 use rust_embed::RustEmbed;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use ws_client::WsManager;
 
 #[derive(RustEmbed)]
 #[folder = "frontend/dist/"]
@@ -64,17 +66,8 @@ pub async fn init_agent() -> std::io::Result<actix_web::dev::Server> {
         log::error!("Database init failed: {}", e);
     }
 
-    let task_engine = Arc::new(Mutex::new(
-        task_engine::TaskEngine::new().await.expect("Task engine init failed")
-    ));
-
-    {
-        let engine = task_engine.clone();
-        let e = engine.lock().await;
-        if let Err(err) = e.start().await {
-            log::error!("Task engine start failed: {}", err);
-        }
-    }
+    let ws_manager = Arc::new(WsManager::new());
+    ws_manager.clone().spawn().await;
 
     let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
     log::info!("Edge Agent starting at http://{}", bind_addr);
@@ -87,7 +80,8 @@ pub async fn init_agent() -> std::io::Result<actix_web::dev::Server> {
             .max_age(3600);
 
         App::new()
-            .app_data(web::Data::new(task_engine.clone()))
+            .app_data(web::Data::from(ws_manager.clone()))
+            .app_data(web::PayloadConfig::new(512 * 1024 * 1024))
             .wrap(middleware::Logger::default())
             .wrap(cors)
             // Tool APIs
@@ -102,17 +96,16 @@ pub async fn init_agent() -> std::io::Result<actix_web::dev::Server> {
             .service(api::tool::generate_rtsp_url)
             .service(api::tool::probe_device)
             .service(api::tool::verify_rtsp_url_endpoint)
-            // Scenario APIs
-            .service(api::scenario::list_scenarios)
-            .service(api::scenario::add_scenario)
-            .service(api::scenario::update_scenario)
-            .service(api::scenario::delete_scenario)
-            .service(api::scenario::run_scenario)
-            // Task APIs
-            .service(api::task::list_tasks)
-            // Settings APIs
-            .service(api::settings::get_log_retention)
-            .service(api::settings::update_log_retention)
+            // Access configuration APIs
+            .service(api::access::get_access)
+            .service(api::access::update_access)
+            .service(api::access::get_access_status)
+            .service(api::access::reconnect_access)
+            // Local video -> Mock RTSP stream (for testing without real cameras)
+            .service(api::mock_rtsp::get_status)
+            .service(api::mock_rtsp::start)
+            .service(api::mock_rtsp::stop)
+            .service(api::mock_rtsp::upload)
             // Static files / SPA fallback
             .route("/", web::get().to(serve_embedded))
             .route("/{filename:.*}", web::get().to(serve_embedded))
