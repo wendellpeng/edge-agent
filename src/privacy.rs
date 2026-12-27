@@ -9,7 +9,6 @@ use image::imageops::{blur as gaussian_blur, crop_imm};
 use image::{DynamicImage, Rgb, RgbImage};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;
-use rten_tensor::prelude::*;
 use rustface::{Detector, ImageData};
 use std::sync::OnceLock;
 
@@ -97,82 +96,83 @@ pub fn blur_sensitive(jpeg: &[u8]) -> Result<(Vec<u8>, BlurStats), String> {
     let gray = DynamicImage::ImageRgb8(img.clone()).to_luma8();
     let face_image = ImageData::new(gray.as_raw(), width, height);
     let faces = detectors.face.detect(&face_image);
-    let face_count = faces.len();
+    let frame_area = width as f64 * height as f64;
+    let mut face_count = 0usize;
     for face in faces {
         let b = face.bbox();
-        let x0 = (b.x().max(0)) as u32;
-        let y0 = (b.y().max(0)) as u32;
-        let x1 = (x0 + b.width()).min(width);
-        let y1 = (y0 + b.height()).min(height);
+        let bw = b.width();
+        let bh = b.height();
+        if bw == 0 || bh == 0 {
+            continue;
+        }
+        let x0 = b.x().max(0) as u32;
+        let y0 = b.y().max(0) as u32;
+        let x1 = (x0 + bw).min(width);
+        let y1 = (y0 + bh).min(height);
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let area = (x1 - x0) as f64 * (y1 - y0) as f64;
+        let aspect = bw as f32 / bh as f32;
+        // 过滤明显误检：人脸框不会占满大半画面，长宽比也应接近 1
+        if area > frame_area * 0.20 || bw > width / 2 || bh > height / 2 || !(0.5..=2.0).contains(&aspect) {
+            log::info!(
+                "忽略疑似误检人脸框: bbox=({}, {}, {}x{}) score={:.2}",
+                x0, y0, bw, bh, face.score()
+            );
+            continue;
+        }
+        face_count += 1;
         let face_region = Region { x0, y0, x1, y1 };
-        if let Some(r) = face_region.expand((b.width().max(b.height()) as f32 * 0.3) as i32, width, height) {
+        if let Some(r) = face_region.expand((bw.max(bh) as f32 * 0.3) as i32, width, height) {
             regions.push(r);
         }
     }
 
-    // 2. OCR text-region detection using the low-threshold probability mask.
-    // We deliberately use a lower threshold than the OCR library's default
-    // (0.2) and group text into horizontal bands so no line of text is missed
-    // — for privacy blurring, over-blurring is far safer than leaking text.
-    let mut text_count = 0;
+    // 2. OCR text detection: use the detector's word boxes directly instead of
+    // the raw probability mask. The old low-threshold mask banding merged
+    // scattered pixels across the whole frame on textured scenes (blinds,
+    // glass reflections), blurring the entire photo.
+    let mut text_count = 0usize;
     match ImageSource::from_bytes(img.as_raw(), (width, height)) {
         Ok(source) => match detectors.ocr.prepare_input(source) {
-            Ok(input) => {
-                match detectors.ocr.detect_words(&input) {
-                    Ok(words) => text_count = words.len(),
-                    Err(e) => log::debug!("OCR word detection: {}", e),
-                }
-                match detectors.ocr.detect_text_pixels(&input) {
-                    Ok(mask) => {
-                        let [mh, mw] = mask.shape();
-                        let (mh, mw) = (mh as u32, mw as u32);
-                        if let Some(data) = mask.data() {
-                            let threshold = 0.06f32;
-                            // Row bands with at least a few text pixels.
-                            let mut band: Option<(u32, u32, u32, u32, usize)> = None;
-                            for y in 0..mh {
-                                let mut min_x = u32::MAX;
-                                let mut max_x = 0u32;
-                                let mut hits = 0usize;
-                                let row = &data[(y as usize) * (mw as usize)..((y + 1) as usize) * (mw as usize)];
-                                for (x, &p) in row.iter().enumerate() {
-                                    if p > threshold {
-                                        min_x = min_x.min(x as u32);
-                                        max_x = max_x.max(x as u32);
-                                        hits += 1;
-                                    }
-                                }
-                                if hits >= 3 {
-                                    let y_scaled = scale_y(y, mh, height);
-                                    let x0 = scale_x(min_x, mw, width);
-                                    let x1 = scale_x(max_x + 1, mw, width);
-                                    match &mut band {
-                                        Some(b) => {
-                                            // Allow small vertical gaps inside one line.
-                                            if y_scaled <= b.1 + 18 {
-                                                b.1 = y_scaled.max(b.1);
-                                                b.2 = b.2.min(x0);
-                                                b.3 = b.3.max(x1);
-                                                b.4 += hits;
-                                            } else {
-                                                push_band(&mut regions, *b, width, height);
-                                                band = Some((y_scaled, y_scaled, x0, x1, hits));
-                                            }
-                                        }
-                                        None => band = Some((y_scaled, y_scaled, x0, x1, hits)),
-                                    }
-                                } else if let Some(b) = band.take() {
-                                    push_band(&mut regions, b, width, height);
-                                }
-                            }
-                            if let Some(b) = band {
-                                push_band(&mut regions, b, width, height);
-                            }
+            Ok(input) => match detectors.ocr.detect_words(&input) {
+                Ok(words) => {
+                    text_count = words.len();
+                    for w in words {
+                        let corners = w.corners();
+                        let mut min_x = f32::MAX;
+                        let mut min_y = f32::MAX;
+                        let mut max_x = f32::MIN;
+                        let mut max_y = f32::MIN;
+                        for c in corners {
+                            min_x = min_x.min(c.x);
+                            min_y = min_y.min(c.y);
+                            max_x = max_x.max(c.x);
+                            max_y = max_y.max(c.y);
+                        }
+                        let x0 = min_x.max(0.0).min(width as f32) as u32;
+                        let y0 = min_y.max(0.0).min(height as f32) as u32;
+                        let x1 = max_x.max(0.0).min(width as f32).ceil() as u32;
+                        let y1 = max_y.max(0.0).min(height as f32).ceil() as u32;
+                        if x1 <= x0 || y1 <= y0 {
+                            continue;
+                        }
+                        let bw = x1 - x0;
+                        let bh = y1 - y0;
+                        let area = bw as f64 * bh as f64;
+                        if area > frame_area * 0.15 || bw > width * 4 / 5 || bh > height / 2 {
+                            log::info!("忽略疑似误检文字框: bbox=({}, {}, {}x{})", x0, y0, bw, bh);
+                            continue;
+                        }
+                        let pad = ((bh as f32 * 0.35).round() as i32).max(8);
+                        if let Some(r) = (Region { x0, y0, x1, y1 }).expand(pad, width, height) {
+                            regions.push(r);
                         }
                     }
-                    Err(e) => log::warn!("OCR 文本掩码检测失败: {}", e),
                 }
-            }
+                Err(e) => log::warn!("OCR 文字检测失败: {}", e),
+            },
             Err(e) => log::warn!("OCR 输入预处理失败: {}", e),
         },
         Err(e) => log::warn!("OCR 图像源构建失败: {}", e),
@@ -210,40 +210,28 @@ pub fn blur_sensitive(jpeg: &[u8]) -> Result<(Vec<u8>, BlurStats), String> {
     ))
 }
 
-fn scale_x(v: u32, from: u32, to: u32) -> u32 {
-    ((v as u64 * to as u64) / from as u64).min(to as u64) as u32
-}
-
-fn scale_y(v: u32, from: u32, to: u32) -> u32 {
-    ((v as u64 * to as u64) / from as u64).min(to as u64) as u32
-}
-
-fn push_band(regions: &mut Vec<Region>, band: (u32, u32, u32, u32, usize), width: u32, height: u32) {
-    let (y0, y1, x0, x1, hits) = band;
-    if hits < 12 || x1 <= x0 || y1 < y0 {
-        return;
-    }
-    let band_region = Region { x0, y0, x1, y1: y1 + 1 };
-    let pad = ((y1 - y0 + 1) as f32 * 0.6).round() as i32;
-    if let Some(r) = band_region.expand(pad.max(12), width, height) {
-        regions.push(r);
-    }
-}
-
 fn merge_regions(mut regions: Vec<Region>) -> Vec<Region> {
-    regions.sort_by_key(|r| (r.x0, r.y0));
-    let mut merged: Vec<Region> = Vec::new();
-    for r in regions {
-        if let Some(last) = merged.last_mut() {
-            if r.x0 <= last.x1 && r.y0 <= last.y1 {
-                last.x1 = last.x1.max(r.x1);
-                last.y1 = last.y1.max(r.y1);
-                continue;
+    let mut merged = true;
+    while merged {
+        merged = false;
+        'outer: for i in 0..regions.len() {
+            for j in (i + 1)..regions.len() {
+                let (a, b) = (regions[i], regions[j]);
+                if a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 {
+                    regions[i] = Region {
+                        x0: a.x0.min(b.x0),
+                        y0: a.y0.min(b.y0),
+                        x1: a.x1.max(b.x1),
+                        y1: a.y1.max(b.y1),
+                    };
+                    regions.remove(j);
+                    merged = true;
+                    break 'outer;
+                }
             }
         }
-        merged.push(r);
     }
-    merged
+    regions
 }
 
 /// Pixelate + gaussian blur a region so both faces and text are unrecoverable.

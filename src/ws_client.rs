@@ -676,9 +676,15 @@ impl WsManager {
                     "type": "snapshot_result", "command_id": command_id,
                     "success": false, "error": e,
                 })).await;
+                self.post_ack(&cfg, &ack_url, json!({
+                    "type": "capture_finished", "command_id": command_id,
+                    "total": 0, "succeeded": 0, "success": false, "error": e,
+                })).await;
                 return;
             }
         };
+        let total_tools = tools.len();
+        let mut succeeded = 0usize;
 
         // 上传二进制图片，x-sign 的 data 部分按空串计算（与前端签名约定一致）
         let upload_req_headers = match Url::parse(&upload_url) {
@@ -720,6 +726,9 @@ impl WsManager {
                         }
                     };
                     let upload_ok = upload_status == "uploaded";
+                    if upload_ok {
+                        succeeded += 1;
+                    }
                     let mut msg = json!({
                         "type": "snapshot_result",
                         "command_id": command_id,
@@ -761,6 +770,13 @@ impl WsManager {
             let _ = gen;
             self.post_ack(&cfg, &ack_url, result).await;
         }
+        // 全部摄像头处理完毕后发送收尾回执，供服务端判断轮询/监控墙抓拍已完成
+        self.post_ack(&cfg, &ack_url, json!({
+            "type": "capture_finished", "command_id": command_id,
+            "total": total_tools, "succeeded": succeeded,
+            "success": succeeded > 0,
+            "timestamp": Local::now().to_rfc3339(),
+        })).await;
     }
 }
 
