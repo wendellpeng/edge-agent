@@ -653,9 +653,14 @@ impl WsManager {
         ack_url: String,
     ) {
         let command_id = command_id_of(&cmd);
-        let upload_url = cmd.get("upload_url").and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| format!("{}/edgeAgent/uploads", base.trim_end_matches('/')));
+        // 上传地址优先用 agent 自己配置推导出的业务基址，避免后端经网关拼接出错误前缀
+        let default_upload_url = format!("{}/edgeAgent/uploads", base.trim_end_matches('/'));
+        let upload_url = match cmd.get("upload_url").and_then(|v| v.as_str()).map(|s| s.trim()) {
+            Some(u) if !u.is_empty() && u.starts_with(&format!("{}/", base.trim_end_matches('/'))) => {
+                u.to_string()
+            }
+            _ => default_upload_url,
+        };
         let upload_headers = cmd.get("upload_headers")
             .and_then(|v| v.as_object())
             .map(|m| m.iter()
@@ -823,14 +828,38 @@ fn parse_int(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
 }
 
+fn is_truthy(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_i64().map(|x| x != 0).unwrap_or(false),
+        Value::String(s) => matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "all"),
+        _ => false,
+    }
+}
+
 fn select_tools(cmd: &Value) -> Result<Vec<Tool>, String> {
     let all = load_all_tools();
-    if cmd.get("all").and_then(|v| v.as_bool()).unwrap_or(false) {
-        return Ok(all.into_iter().filter(|t| t.enabled).collect());
+    let enabled: Vec<Tool> = all.iter().filter(|t| t.enabled).cloned().collect();
+    if cmd.get("all").map(is_truthy).unwrap_or(false) {
+        return if enabled.is_empty() {
+            Err("No enabled camera tools configured".to_string())
+        } else {
+            Ok(enabled)
+        };
     }
-    if let Some(v) = cmd.get("tool_ids").or_else(|| cmd.get("toolIds")).and_then(|v| v.as_array()) {
-        let ids: Vec<i64> = v.iter().filter_map(parse_int).collect();
-        return Ok(all.into_iter().filter(|t| ids.contains(&t.id)).collect());
+    if let Some(v) = cmd.get("tool_ids").or_else(|| cmd.get("toolIds")) {
+        let ids: Vec<i64> = match v {
+            Value::Array(arr) => arr.iter().filter_map(parse_int).collect(),
+            other => parse_int(other).into_iter().collect(),
+        };
+        if ids.is_empty() {
+            return Err("tool_ids is empty in capture command".to_string());
+        }
+        let picked: Vec<Tool> = all.iter().filter(|t| ids.contains(&t.id)).cloned().collect();
+        if picked.is_empty() {
+            return Err(format!("Tools not found: {:?}", ids));
+        }
+        return Ok(picked);
     }
     if let Some(v) = cmd.get("tool_id").or_else(|| cmd.get("toolId")).or_else(|| cmd.get("id")) {
         if let Some(id) = parse_int(v) {
@@ -841,12 +870,19 @@ fn select_tools(cmd: &Value) -> Result<Vec<Tool>, String> {
         }
     }
     if let Some(name) = cmd.get("tool_name").or_else(|| cmd.get("toolName")).and_then(|v| v.as_str()) {
-        return match all.into_iter().find(|t| t.name == name) {
-            Some(t) => Ok(vec![t]),
-            None => Err(format!("Tool '{}' not found", name)),
-        };
+        if !name.trim().is_empty() {
+            return match all.into_iter().find(|t| t.name == name) {
+                Some(t) => Ok(vec![t]),
+                None => Err(format!("Tool '{}' not found", name)),
+            };
+        }
     }
-    Err("Missing tool_id (or tool_ids / tool_name / all) in capture command".to_string())
+    // 未指定目标（如后端「抓拍全部」只下发 type=capture）：默认抓拍全部已启用摄像头
+    if enabled.is_empty() {
+        Err("No enabled camera tools configured".to_string())
+    } else {
+        Ok(enabled)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
