@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { api } from "../api.js";
+import FillInput from "../components/FillInput.vue";
 
 const form = ref({
   gateway_api_base: "",
@@ -175,11 +176,12 @@ onUnmounted(() => {
       <div class="form-grid">
         <div class="field full">
           <label>Gateway Address</label>
-          <input v-model="form.gateway_api_base" @input="derivedApiBase = ''" placeholder="https://paas-portal.sgptest.zoomlion.com/api" />
+          <FillInput :model-value="form.gateway_api_base" placeholder="https://paas-portal.sgptest.zoomlion.com/api"
+            @update:model-value="v => { form.gateway_api_base = v; derivedApiBase = ''; }" />
         </div>
         <div class="field">
           <label>Account</label>
-          <input v-model="form.gateway_account" placeholder="Portal username" autocomplete="username" />
+          <FillInput v-model="form.gateway_account" placeholder="Portal username" autocomplete="username" />
         </div>
         <div class="field">
           <label>Password</label>
@@ -190,7 +192,7 @@ onUnmounted(() => {
         </div>
         <div class="field">
           <label>Warehouse Code (optional)</label>
-          <input v-model="form.warehouse_code" placeholder="e.g. WH001" />
+          <FillInput v-model="form.warehouse_code" placeholder="e.g. WH001" />
         </div>
       </div>
       <div class="toggle-row">

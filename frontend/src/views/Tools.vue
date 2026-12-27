@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, computed } from "vue";
 import { api } from "../api.js";
+import FillInput from "../components/FillInput.vue";
 
 const tools = ref([]);
 const showForm = ref(false);
@@ -359,14 +360,14 @@ function useMockAsTool() {
         <div class="form-grid">
           <!-- Row 1: Name + Location -->
           <div class="field"><label>Name</label><input v-model="form.name" /></div>
-          <div class="field"><label>Location</label><input v-model="form.location" placeholder="e.g. Warehouse A - Rack Area" /></div>
+          <div class="field"><label>Location</label><FillInput v-model="form.location" placeholder="e.g. Warehouse A - Rack Area" /></div>
           <!-- Row 2: RTSP URL -->
           <div class="field full">
             <label>RTSP URL</label>
-            <input v-model="form.endpoint" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" />
+            <FillInput v-model="form.endpoint" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" />
           </div>
           <!-- Row 3: Username + Password -->
-          <div class="field"><label>Username</label><input v-model="form.username" placeholder="admin" /></div>
+          <div class="field"><label>Username</label><FillInput v-model="form.username" placeholder="admin" autocomplete="off" /></div>
           <div class="field"><label>Password</label><input v-model="form.password" type="password" placeholder="Password" /></div>
         </div>
         <div class="modal-actions">
@@ -419,7 +420,7 @@ function useMockAsTool() {
         <div v-if="wizardStep === 1" class="wizard-step">
           <p style="margin-bottom:12px; color:#888; font-size:13px;">RTSP device detected. Enter the username and password to probe channels:</p>
           <div class="form-grid">
-            <div class="field"><label>Username</label><input v-model="wizardUsername" placeholder="admin" /></div>
+            <div class="field"><label>Username</label><FillInput v-model="wizardUsername" placeholder="admin" autocomplete="off" /></div>
             <div class="field"><label>Password</label><input v-model="wizardPassword" type="password" placeholder="Password" /></div>
           </div>
           <div class="modal-actions">
@@ -483,7 +484,7 @@ function useMockAsTool() {
             <h4 style="margin:0 0 10px; color:#e8e8e8; font-size:14px;">Auto-detection failed — Manual verification</h4>
             <p style="color:#888; font-size:12px; margin-bottom:10px;">If you already know the device's RTSP URL, enter it below to verify:</p>
             <div style="display:flex; gap:8px; margin-bottom:10px;">
-              <input v-model="manualUrl" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" style="flex:1;" />
+              <FillInput v-model="manualUrl" placeholder="rtsp://admin:pass@192.168.0.104:554/Streaming/Channels/101" style="flex:1;" />
               <button :disabled="manualVerifying || !manualUrl" @click="verifyManualUrl" style="white-space:nowrap;">{{ manualVerifying ? 'Verifying…' : 'Verify' }}</button>
             </div>
             <div v-if="manualResult" style="margin-top:10px;">

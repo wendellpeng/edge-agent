@@ -38,6 +38,11 @@ export const api = {
   getAccessStatus: () => request("GET", "/api/settings/access/status"),
   reconnectAccess: () => request("POST", "/api/settings/access/reconnect"),
 
+  // Backend interaction console log
+  getConsole: (after = 0, limit = 300) =>
+    request("GET", `/api/console?after=${after}&limit=${limit}`),
+  clearConsole: () => request("POST", "/api/console/clear"),
+
   // Local video -> mock RTSP stream (testing without real cameras)
   getMockRtspStatus: () => request("GET", "/api/mock-rtsp/status"),
   startMockRtsp: (params) => request("POST", "/api/mock-rtsp/start", params),

@@ -19,6 +19,7 @@
 //!   POST {base}/edgeAgent/heartbeat      body: {client_id, warehouse_code, version, tool_count}
 
 use crate::api::tool::fetch_snapshot;
+use crate::console_log as clog;
 use crate::db::db_path;
 use crate::models::Tool;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -307,6 +308,14 @@ impl WsManager {
             normalized.gateway_api_base,
             normalized.ws_url
         );
+        clog::info("system", "接入配置已保存", Some(json!({
+            "gateway_api_base": normalized.gateway_api_base,
+            "ws_url": normalized.ws_url,
+            "gateway_account": normalized.gateway_account,
+            "warehouse_code": normalized.warehouse_code,
+            "enabled": normalized.enabled,
+            "blur_enabled": normalized.blur_enabled,
+        })));
         Ok(())
     }
 
@@ -344,6 +353,11 @@ impl WsManager {
         inner.reconnect_at = Some(Instant::now() + Duration::from_secs(backoff));
         inner.poll_alive = false;
         log::warn!("云端轮询中断: {}，{} 秒后重试", error, backoff);
+        clog::error("poll", format!("轮询中断: {}", error), Some(json!({
+            "backoff_secs": backoff,
+            "fail_count": inner.fail_count,
+            "server_url": inner.config.ws_url,
+        })));
     }
 
     pub async fn spawn(self: Arc<Self>) {
@@ -404,17 +418,27 @@ impl WsManager {
                 .map_err(|e| e.to_string())?);
         }
         if cfg.gateway_login_enabled {
-            if let Ok(Some(token)) = self.gateway_auth.token(cfg, false).await {
-                let wc = self.gateway_auth.web_config(cfg, Some(&token)).await;
-                for (k, v) in crate::gateway_auth::gateway_headers(
-                    &token, wc.as_ref(), method, url, body,
-                ) {
-                    if let (Ok(name), Ok(val)) = (
-                        HeaderName::from_bytes(k.as_bytes()),
-                        HeaderValue::from_str(&v),
+            match self.gateway_auth.token(cfg, false).await {
+                Ok(Some(token)) => {
+                    let wc = self.gateway_auth.web_config(cfg, Some(&token)).await;
+                    for (k, v) in crate::gateway_auth::gateway_headers(
+                        &token, wc.as_ref(), method, url, body,
                     ) {
-                        headers.insert(name, val);
+                        if let (Ok(name), Ok(val)) = (
+                            HeaderName::from_bytes(k.as_bytes()),
+                            HeaderValue::from_str(&v),
+                        ) {
+                            headers.insert(name, val);
+                        }
                     }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    clog::warn("gateway", format!("网关登录态获取失败: {}", e), Some(json!({
+                        "gateway_api_base": crate::gateway_auth::gateway_api_base(cfg),
+                        "gateway_account": cfg.gateway_account,
+                        "request": format!("{} {}", method, url.path()),
+                    })));
                 }
             }
         }
@@ -434,6 +458,16 @@ impl WsManager {
         let ack_url = format!("{}/edgeAgent/commands/ack", base);
         let heartbeat_url = format!("{}/edgeAgent/heartbeat", base);
         let mut last_heartbeat = Instant::now() - Duration::from_secs(HEARTBEAT_SECS);
+        let mut last_poll_log = Instant::now() - Duration::from_secs(60);
+        clog::info("system", "开始轮询后端指令", Some(json!({
+            "poll_url": poll_url,
+            "ack_url": ack_url,
+            "client_id": client_id,
+            "warehouse_code": cfg.warehouse_code,
+            "gateway_login": cfg.gateway_login_enabled,
+            "gateway_api_base": cfg.gateway_api_base,
+            "version": env!("CARGO_PKG_VERSION"),
+        })));
 
         loop {
             if !self.is_current(gen).await {
@@ -446,6 +480,10 @@ impl WsManager {
 
             if cfg.gateway_login_enabled {
                 if let Err(e) = self.gateway_auth.token(&cfg, false).await {
+                    clog::error("gateway", format!("网关登录失败: {}", e), Some(json!({
+                        "gateway_api_base": crate::gateway_auth::gateway_api_base(&cfg),
+                        "gateway_account": cfg.gateway_account,
+                    })));
                     self.schedule_retry(gen, format!("Gateway login failed: {}", e)).await;
                     return;
                 }
@@ -480,12 +518,24 @@ impl WsManager {
                     }
                     let text = r.text().await.unwrap_or_default();
                     if !status.is_success() {
+                        clog::error("poll", format!("GET /edgeAgent/commands/poll → HTTP {}", status), Some(json!({
+                            "url": url.as_str(),
+                            "method": "GET",
+                            "request_headers": header_debug(&headers),
+                            "status": status.as_u16(),
+                            "response": short(&text),
+                        })));
                         self.schedule_retry(gen, format!("Poll HTTP {}: {}", status, short(&text))).await;
                         return;
                     }
                     let payload = match parse_payload(&text) {
                         Ok(v) => v,
                         Err(e) => {
+                            clog::error("poll", format!("轮询响应解析失败: {}", e), Some(json!({
+                                "url": url.as_str(),
+                                "status": status.as_u16(),
+                                "response": short(&text),
+                            })));
                             self.schedule_retry(gen, format!("Poll response invalid: {}", e)).await;
                             return;
                         }
@@ -494,8 +544,9 @@ impl WsManager {
                         continue;
                     }
 
-                    {
+                    let was_connected = {
                         let mut inner = self.inner.lock().await;
+                        let prev = inner.status.connected;
                         if inner.generation == gen {
                             inner.fail_count = 0;
                             inner.status.state = "connected".to_string();
@@ -506,10 +557,37 @@ impl WsManager {
                             inner.status.last_error = None;
                             inner.reconnect_at = None;
                         }
+                        prev
+                    };
+                    if !was_connected {
+                        clog::success("poll", "轮询连接成功", Some(json!({
+                            "url": url.as_str(),
+                            "status": status.as_u16(),
+                            "request_headers": header_debug(&headers),
+                            "response": short(&text),
+                        })));
                     }
 
                     let commands = payload.get("commands").and_then(|v| v.as_array()).cloned()
                         .unwrap_or_default();
+                    if commands.is_empty() {
+                        // 无指令的轮询很频繁，每分钟最多记录一条心跳式记录，避免刷屏
+                        if last_poll_log.elapsed() >= Duration::from_secs(60) {
+                            last_poll_log = Instant::now();
+                            clog::info("poll", format!("GET /edgeAgent/commands/poll → HTTP {}（无指令）", status.as_u16()), Some(json!({
+                                "url": url.as_str(),
+                                "status": status.as_u16(),
+                                "response": short(&text),
+                            })));
+                        }
+                    } else {
+                        last_poll_log = Instant::now();
+                        clog::info("poll", format!("收到 {} 条指令", commands.len()), Some(json!({
+                            "url": url.as_str(),
+                            "status": status.as_u16(),
+                            "commands": commands,
+                        })));
+                    }
                     for cmd in commands {
                         {
                             let mut inner = self.inner.lock().await;
@@ -539,12 +617,40 @@ impl WsManager {
                         let body_str = body.to_string();
                         if let Ok(hb_url) = Url::parse(&heartbeat_url) {
                             if let Ok(hb_headers) = self.build_headers(&cfg, "POST", &hb_url, &body_str).await {
-                                let _ = self.http.post(&heartbeat_url)
-                                    .headers(hb_headers)
-                                    .body(body_str)
+                                match self.http.post(&heartbeat_url)
+                                    .headers(hb_headers.clone())
+                                    .body(body_str.clone())
                                     .header("Content-Type", "application/json;charset=UTF-8")
                                     .send()
-                                    .await;
+                                    .await
+                                {
+                                    Ok(r) => {
+                                        let st = r.status();
+                                        let rb = r.text().await.unwrap_or_default();
+                                        if st.is_success() {
+                                            clog::info("heartbeat", format!("POST /edgeAgent/heartbeat → HTTP {}", st), Some(json!({
+                                                "url": heartbeat_url,
+                                                "request": body,
+                                                "status": st.as_u16(),
+                                                "response": short(&rb),
+                                            })));
+                                        } else {
+                                            clog::error("heartbeat", format!("心跳上报失败 HTTP {}", st), Some(json!({
+                                                "url": heartbeat_url,
+                                                "request": body,
+                                                "status": st.as_u16(),
+                                                "response": short(&rb),
+                                                "request_headers": header_debug(&hb_headers),
+                                            })));
+                                        }
+                                    }
+                                    Err(e) => {
+                                        clog::error("heartbeat", format!("心跳上报失败: {}", e), Some(json!({
+                                            "url": heartbeat_url,
+                                            "request": body,
+                                        })));
+                                    }
+                                }
                             }
                         }
                     }
@@ -570,26 +676,74 @@ impl WsManager {
             inner.reconnect_at = Some(Instant::now() + Duration::from_secs(RETRY_MAX_SECS));
         }
         log::warn!("云端认证失败: {}", error);
+        clog::error("poll", format!("云端认证失败: {}", error), Some(json!({
+            "error": error,
+            "action": "等待重试",
+        })));
     }
 
     async fn post_ack(&self, cfg: &AccessConfig, ack_url: &str, msg: Value) {
+        let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("ack").to_string();
+        let command_id = msg.get("command_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let body_str = msg.to_string();
+        let mut logged = msg.clone();
+        if let Some(obj) = logged.as_object_mut() {
+            if let Some(b64) = obj.get("image_base64").and_then(|v| v.as_str()) {
+                let len = b64.len();
+                obj.insert("image_base64".to_string(), json!(format!("<omitted {} chars>", len)));
+            }
+        }
         let headers = match Url::parse(ack_url) {
             Ok(u) => match self.build_headers(cfg, "POST", &u, &body_str).await {
                 Ok(h) => h,
-                Err(e) => { log::warn!("ACK 上报失败: 构造请求头失败: {}", e); return; }
+                Err(e) => {
+                    log::warn!("ACK 上报失败: 构造请求头失败: {}", e);
+                    clog::error("ack", format!("回执 {} 未发送: 构造请求头失败", msg_type), Some(json!({
+                        "command_id": command_id, "error": e,
+                    })));
+                    return;
+                }
             },
-            Err(_) => { log::warn!("ACK 上报失败: 无效 URL"); return; }
+            Err(_) => {
+                log::warn!("ACK 上报失败: 无效 URL");
+                clog::error("ack", format!("回执 {} 未发送: 无效 URL", msg_type), Some(json!({"url": ack_url})));
+                return;
+            }
         };
-        match self.http.post(ack_url).headers(headers).body(body_str)
+        match self.http.post(ack_url).headers(headers.clone()).body(body_str)
             .header("Content-Type", "application/json;charset=UTF-8")
             .send().await {
             Ok(r) => {
-                if !r.status().is_success() {
-                    log::warn!("ACK 上报失败: HTTP {}", r.status());
+                let st = r.status();
+                let rb = r.text().await.unwrap_or_default();
+                if st.is_success() {
+                    clog::success("ack", format!("回执 {} → HTTP {}", msg_type, st), Some(json!({
+                        "url": ack_url,
+                        "command_id": command_id,
+                        "status": st.as_u16(),
+                        "request": logged,
+                        "response": short(&rb),
+                    })));
+                } else {
+                    log::warn!("ACK 上报失败: HTTP {}", st);
+                    clog::error("ack", format!("回执 {} 失败 HTTP {}", msg_type, st), Some(json!({
+                        "url": ack_url,
+                        "command_id": command_id,
+                        "status": st.as_u16(),
+                        "request": logged,
+                        "response": short(&rb),
+                        "request_headers": header_debug(&headers),
+                    })));
                 }
             }
-            Err(e) => log::warn!("ACK 上报失败: {}", e),
+            Err(e) => {
+                log::warn!("ACK 上报失败: {}", e);
+                clog::error("ack", format!("回执 {} 发送失败: {}", msg_type, e), Some(json!({
+                    "url": ack_url,
+                    "command_id": command_id,
+                    "request": logged,
+                })));
+            }
         }
     }
 
@@ -669,9 +823,19 @@ impl WsManager {
             .unwrap_or_default();
         let include_base64 = cmd.get("include_base64").and_then(|v| v.as_bool()).unwrap_or(false);
 
+        clog::info("capture", format!("收到抓拍指令 command_id={}", command_id), Some(json!({
+            "command": cmd,
+            "upload_url_used": upload_url,
+            "upload_url_from_command": cmd.get("upload_url"),
+            "blur_enabled": cfg.blur_enabled,
+        })));
+
         let tools = match select_tools(&cmd) {
             Ok(t) => t,
             Err(e) => {
+                clog::error("capture", format!("抓拍目标解析失败: {}", e), Some(json!({
+                    "command_id": command_id, "command": cmd,
+                })));
                 self.post_ack(&cfg, &ack_url, json!({
                     "type": "snapshot_result", "command_id": command_id,
                     "success": false, "error": e,
@@ -685,6 +849,13 @@ impl WsManager {
         };
         let total_tools = tools.len();
         let mut succeeded = 0usize;
+        clog::info("capture", format!("本次抓拍 {} 路摄像头", total_tools), Some(json!({
+            "command_id": command_id,
+            "tools": tools.iter().map(|t| json!({
+                "id": t.id, "name": t.name, "tool_type": t.tool_type,
+                "endpoint": t.endpoint, "enabled": t.enabled,
+            })).collect::<Vec<_>>(),
+        })));
 
         // 上传二进制图片，x-sign 的 data 部分按空串计算（与前端签名约定一致）
         let upload_req_headers = match Url::parse(&upload_url) {
@@ -701,6 +872,9 @@ impl WsManager {
                             Ok((blurred, stats)) => (blurred, Some(stats)),
                             Err(e) => {
                                 log::error!("脱敏失败，已阻止上传 [{}]: {}", tool.name, e);
+                                clog::error("capture", format!("脱敏失败，已阻止上传 [{}]", tool.name), Some(json!({
+                                    "command_id": command_id, "tool_id": tool.id, "error": e,
+                                })));
                                 self.post_ack(&cfg, &ack_url, json!({
                                     "type": "snapshot_result", "command_id": command_id,
                                     "success": false, "tool_id": tool.id, "tool_name": tool.name,
@@ -719,9 +893,38 @@ impl WsManager {
                         &self.http, &upload_url, &bytes,
                         &filename, &command_id, tool.id, &upload_headers, &upload_req_headers,
                     ).await {
-                        Ok(_) => "uploaded".to_string(),
+                        Ok(reply) => {
+                            clog::success("upload", format!("上传成功 [{}] {} → HTTP {}", tool.name, human_size(bytes.len()), reply.status), Some(json!({
+                                "url": upload_url,
+                                "command_id": command_id,
+                                "tool_id": tool.id,
+                                "filename": filename,
+                                "size": bytes.len(),
+                                "privacy_blur": cfg.blur_enabled,
+                                "blur_stats": blur_stats.as_ref().map(|s| json!({
+                                    "faces": s.faces,
+                                    "text_regions": s.text_regions,
+                                    "blurred_regions": s.blurred_regions,
+                                })),
+                                "request_headers": header_debug(&upload_req_headers),
+                                "upload_headers": upload_headers,
+                                "status": reply.status,
+                                "response": reply.body,
+                            })));
+                            "uploaded".to_string()
+                        }
                         Err(e) => {
                             log::error!("抓图上传失败 [{}]: {}", tool.name, e);
+                            clog::error("upload", format!("上传失败 [{}]: {}", tool.name, e), Some(json!({
+                                "url": upload_url,
+                                "command_id": command_id,
+                                "tool_id": tool.id,
+                                "filename": filename,
+                                "size": bytes.len(),
+                                "error": e,
+                                "request_headers": header_debug(&upload_req_headers),
+                                "upload_headers": upload_headers,
+                            })));
                             format!("failed: {}", e)
                         }
                     };
@@ -759,6 +962,10 @@ impl WsManager {
                 }
                 Err(e) => {
                     log::error!("抓拍失败 [{}]: {}", tool.name, e);
+                    clog::error("capture", format!("抓拍失败 [{}]: {}", tool.name, e), Some(json!({
+                        "command_id": command_id, "tool_id": tool.id, "tool_name": tool.name,
+                        "error": e,
+                    })));
                     json!({
                         "type": "snapshot_result", "command_id": command_id,
                         "success": false, "tool_id": tool.id, "tool_name": tool.name,
@@ -771,6 +978,9 @@ impl WsManager {
             self.post_ack(&cfg, &ack_url, result).await;
         }
         // 全部摄像头处理完毕后发送收尾回执，供服务端判断轮询/监控墙抓拍已完成
+        clog::info("capture", format!("抓拍完成 {}/{}", succeeded, total_tools), Some(json!({
+            "command_id": command_id, "total": total_tools, "succeeded": succeeded,
+        })));
         self.post_ack(&cfg, &ack_url, json!({
             "type": "capture_finished", "command_id": command_id,
             "total": total_tools, "succeeded": succeeded,
@@ -901,6 +1111,11 @@ fn select_tools(cmd: &Value) -> Result<Vec<Tool>, String> {
     }
 }
 
+struct UploadReply {
+    status: u16,
+    body: String,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn upload_image(
     http: &reqwest::Client,
@@ -911,7 +1126,7 @@ async fn upload_image(
     tool_id: i64,
     extra_headers: &HashMap<String, String>,
     base_headers: &HeaderMap,
-) -> Result<String, String> {
+) -> Result<UploadReply, String> {
     let mut builder = http.post(url)
         .header("Content-Type", "image/jpeg")
         .header("X-Command-Id", command_id)
@@ -937,5 +1152,62 @@ async fn upload_image(
             return Err(format!("Upload rejected: {}", short(&body)));
         }
     }
-    Ok(short(&body))
+    // 若后端/网关返回业务失败标记，也视为失败（便于控制台直接看到后端错误原因）
+    if let Ok(v) = serde_json::from_str::<Value>(&body) {
+        if v.get("success").and_then(|s| s.as_bool()) == Some(false) {
+            return Err(format!("Upload failed: {}", short(&body)));
+        }
+    }
+    Ok(UploadReply { status: status.as_u16(), body: short(&body) })
+}
+
+/// 汇总请求头用于控制台展示：脱敏 token / Basic 凭据，保留签名是否携带等诊断信息
+fn header_debug(headers: &HeaderMap) -> Value {
+    let mut out = serde_json::Map::new();
+    let keys = [
+        "Authorization",
+        "x-user-token",
+        "token",
+        "x-sign",
+        "timestamp",
+        "resourceFullCode",
+        "x-system-id",
+        "x-client-type",
+        "x-command-id",
+        "x-tool-id",
+        "x-filename",
+    ];
+    for key in keys {
+        if let Some(v) = headers.get(key).and_then(|v| v.to_str().ok()) {
+            let shown = match key {
+                "Authorization" => {
+                    let scheme = v.split_whitespace().next().unwrap_or("");
+                    format!("{} ***", scheme)
+                }
+                "x-user-token" | "token" => mask_secret(v),
+                _ => v.to_string(),
+            };
+            out.insert(key.to_string(), Value::String(shown));
+        }
+    }
+    Value::Object(out)
+}
+
+fn mask_secret(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= 8 {
+        return "***".to_string();
+    }
+    let head: String = chars.iter().take(6).collect();
+    format!("{}…(len {})", head, chars.len())
+}
+
+fn human_size(bytes: usize) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.2} MB", bytes as f64 / 1048576.0)
+    } else if bytes >= 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{} B", bytes)
+    }
 }

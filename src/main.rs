@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod api;
+mod console_log;
 mod db;
 mod gateway_auth;
 mod md5;
@@ -101,6 +102,9 @@ pub async fn init_agent() -> std::io::Result<actix_web::dev::Server> {
             .service(api::access::update_access)
             .service(api::access::get_access_status)
             .service(api::access::reconnect_access)
+            // Local console log APIs (backend interaction details)
+            .service(api::console::get_console)
+            .service(api::console::clear_console)
             // Local video -> Mock RTSP stream (for testing without real cameras)
             .service(api::mock_rtsp::get_status)
             .service(api::mock_rtsp::start)

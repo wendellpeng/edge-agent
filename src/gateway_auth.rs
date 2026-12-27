@@ -232,6 +232,11 @@ pub async fn login(api_base: &str, account: &str, password: &str) -> Result<Stri
         return Err("Gateway login returned no sessionId".to_string());
     }
     log::info!("网关登录成功，account={}", account.trim());
+    crate::console_log::success("gateway", format!("网关登录成功 account={}", account.trim()), Some(json!({
+        "api_base": base,
+        "account": account.trim(),
+        "session_id_len": session.len(),
+    })));
     Ok(session)
 }
 
@@ -404,11 +409,23 @@ impl GatewayAuth {
         }
         match fetch_web_config(&api_base, token).await {
             Ok(wc) => {
+                crate::console_log::info("gateway", format!("获取网关签名配置（apiSign={}, signVer={}）", wc.api_sign, wc.sign_ver), Some(json!({
+                    "url": format!("{}/webconfig", api_base),
+                    "with_token": token.is_some(),
+                    "apiSign": wc.api_sign,
+                    "signVer": wc.sign_ver,
+                    "systemId": wc.system_id,
+                    "signSalt_len": wc.sign_salt.len(),
+                })));
                 *self.web_config.lock().await = Some(wc.clone());
                 Some(wc)
             }
             Err(e) => {
                 log::warn!("获取网关 webconfig 失败（将不携带 x-sign）: {}", e);
+                crate::console_log::warn("gateway", format!("获取网关 webconfig 失败（将不携带 x-sign）: {}", e), Some(json!({
+                    "url": format!("{}/webconfig", api_base),
+                    "with_token": token.is_some(),
+                })));
                 None
             }
         }
@@ -441,7 +458,16 @@ impl GatewayAuth {
                 }
             }
         }
-        let session = login(&api_base, &account, &password).await?;
+        let session = match login(&api_base, &account, &password).await {
+            Ok(s) => s,
+            Err(e) => {
+                crate::console_log::error("gateway", format!("网关登录失败: {}", e), Some(json!({
+                    "api_base": api_base,
+                    "account": account,
+                })));
+                return Err(e);
+            }
+        };
         *guard = Some(GatewayToken {
             session_id: session.clone(),
             obtained_at: Instant::now(),

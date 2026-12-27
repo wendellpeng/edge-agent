@@ -1,4 +1,5 @@
 pub mod access;
+pub mod console;
 pub mod mock_rtsp;
 pub mod tool;
 
