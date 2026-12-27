@@ -3,15 +3,11 @@ import { ref, computed, onMounted, onUnmounted } from "vue";
 import { api } from "../api.js";
 
 const form = ref({
-  ws_url: "",
-  account: "",
-  password: "",
-  enabled: true,
-  blur_enabled: true,
-  gateway_login_enabled: false,
   gateway_api_base: "",
   gateway_account: "",
   gateway_password: "",
+  enabled: true,
+  blur_enabled: true,
   warehouse_code: "",
 });
 const derivedApiBase = ref("");
@@ -48,7 +44,20 @@ const statusMeta = computed(() => {
   }
 });
 
-const saved = computed(() => form.value.ws_url.trim() !== "");
+const saved = computed(() => form.value.gateway_api_base.trim() !== "");
+
+function applyForm(data) {
+  form.value = {
+    gateway_api_base: data.gateway_api_base || "",
+    gateway_account: data.gateway_account || "",
+    gateway_password: data.gateway_password || "",
+    enabled: data.enabled !== false,
+    blur_enabled: data.blur_enabled !== false,
+    warehouse_code: data.warehouse_code || "",
+  };
+  derivedApiBase.value = data.derived_api_base || "";
+  status.value = data.status || status.value;
+}
 
 function notify(text, type = "ok") {
   message.value = text;
@@ -59,20 +68,7 @@ function notify(text, type = "ok") {
 async function load() {
   try {
     const data = await api.getAccess();
-    form.value = {
-      ws_url: data.ws_url || "",
-      account: data.account || "",
-      password: data.password || "",
-      enabled: data.enabled !== false,
-      blur_enabled: data.blur_enabled !== false,
-      gateway_login_enabled: data.gateway_login_enabled === true,
-      gateway_api_base: data.gateway_api_base || "",
-      gateway_account: data.gateway_account || "",
-      gateway_password: data.gateway_password || "",
-      warehouse_code: data.warehouse_code || "",
-    };
-    derivedApiBase.value = data.derived_api_base || "";
-    status.value = data.status || status.value;
+    applyForm(data);
     if (data.local_http_url) localHttpUrl.value = data.local_http_url;
   } catch (e) {
     notify("Failed to load configuration: " + e.message, "err");
@@ -90,38 +86,26 @@ async function refreshStatus() {
 }
 
 async function save() {
-  if (!form.value.ws_url.trim()) {
-    notify("Please enter the cloud API base URL", "err");
+  if (!form.value.gateway_api_base.trim()) {
+    notify("Please enter the gateway address", "err");
+    return;
+  }
+  if (!form.value.gateway_account.trim() || !form.value.gateway_password) {
+    notify("Please enter the gateway account and password", "err");
     return;
   }
   saving.value = true;
   try {
     const data = await api.updateAccess({
-      ws_url: form.value.ws_url.trim(),
-      account: form.value.account.trim(),
-      password: form.value.password,
-      enabled: form.value.enabled,
-      blur_enabled: form.value.blur_enabled,
-      gateway_login_enabled: form.value.gateway_login_enabled,
       gateway_api_base: form.value.gateway_api_base.trim(),
       gateway_account: form.value.gateway_account.trim(),
       gateway_password: form.value.gateway_password,
+      gateway_login_enabled: true,
+      enabled: form.value.enabled,
+      blur_enabled: form.value.blur_enabled,
       warehouse_code: form.value.warehouse_code.trim(),
     });
-    form.value = {
-      ws_url: data.ws_url || "",
-      account: data.account || "",
-      password: data.password || "",
-      enabled: data.enabled !== false,
-      blur_enabled: data.blur_enabled !== false,
-      gateway_login_enabled: data.gateway_login_enabled === true,
-      gateway_api_base: data.gateway_api_base || "",
-      gateway_account: data.gateway_account || "",
-      gateway_password: data.gateway_password || "",
-      warehouse_code: data.warehouse_code || "",
-    };
-    derivedApiBase.value = data.derived_api_base || "";
-    status.value = data.status || status.value;
+    applyForm(data);
     notify("Configuration saved");
   } catch (e) {
     notify("Save failed: " + e.message, "err");
@@ -157,7 +141,7 @@ onUnmounted(() => {
   <div>
     <header>
       <h1>Access Configuration</h1>
-      <p class="sub">Poll the cloud backend over HTTP to receive capture commands and upload snapshots</p>
+      <p class="sub">Log in to the portal gateway and poll the WMS backend through it</p>
     </header>
 
     <div v-if="message" :class="['toast', messageType === 'err' ? 'toast-err' : 'toast-ok']">
@@ -175,7 +159,8 @@ onUnmounted(() => {
         <button class="btn-secondary" @click="reconnect" :disabled="!saved">Reconnect</button>
       </div>
       <div class="status-grid">
-        <div class="kv"><span class="k">API Base</span><span class="v">{{ status.server_url || form.ws_url || "-" }}</span></div>
+        <div class="kv"><span class="k">Gateway</span><span class="v">{{ form.gateway_api_base || "-" }}</span></div>
+        <div class="kv"><span class="k">WMS API Base</span><span class="v">{{ status.server_url || derivedApiBase || "-" }}</span></div>
         <div class="kv"><span class="k">Connected at</span><span class="v">{{ formatTime(status.connected_at) }}</span></div>
         <div class="kv"><span class="k">Last heartbeat</span><span class="v">{{ formatTime(status.last_heartbeat) }}</span></div>
         <div class="kv"><span class="k">Next retry</span><span class="v">{{ status.reconnect_in_secs ? status.reconnect_in_secs + " s" : "-" }}</span></div>
@@ -183,23 +168,23 @@ onUnmounted(() => {
       <div v-if="status.last_error" class="error-box">Last error: {{ status.last_error }}</div>
     </section>
 
-    <!-- Cloud HTTP polling config -->
+    <!-- Portal gateway config -->
     <section class="card">
-      <h3>Cloud Backend</h3>
-      <p class="hint">The agent polls your Java backend over HTTP every 3 seconds, pulls pending commands, and posts results back. Legacy ws(s):// URLs are converted automatically.</p>
+      <h3>Gateway</h3>
+      <p class="hint">Enter the portal gateway address and your portal account. The agent logs in automatically, then polls for capture commands and uploads snapshots through the gateway. The WMS API base is derived from the gateway address.</p>
       <div class="form-grid">
         <div class="field full">
-          <label>Cloud API Base URL</label>
-          <input v-model="form.ws_url" placeholder="https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms" />
+          <label>Gateway Address</label>
+          <input v-model="form.gateway_api_base" @input="derivedApiBase = ''" placeholder="https://paas-portal.sgptest.zoomlion.com/api" />
         </div>
         <div class="field">
-          <label>Access Account</label>
-          <input v-model="form.account" placeholder="agent-account" />
+          <label>Account</label>
+          <input v-model="form.gateway_account" placeholder="Portal username" autocomplete="username" />
         </div>
         <div class="field">
-          <label>Access Password</label>
+          <label>Password</label>
           <div class="input-wrap">
-            <input v-model="form.password" :type="showPassword ? 'text' : 'password'" placeholder="Password" />
+            <input v-model="form.gateway_password" :type="showPassword ? 'text' : 'password'" placeholder="Portal password" autocomplete="current-password" />
             <button type="button" class="eye" @click="showPassword = !showPassword">{{ showPassword ? "Hide" : "Show" }}</button>
           </div>
         </div>
@@ -227,39 +212,6 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- Portal gateway login -->
-    <section class="card">
-      <h3>Gateway Login (PaaS Portal)</h3>
-      <p class="hint">Log in with your portal account to obtain a session token. The token is sent as the x-user-token header on polling, ack, heartbeat and snapshot uploads. Leave the API base empty to derive it from the Cloud API Base URL.</p>
-      <div class="toggle-row" style="margin-top:0">
-        <label class="switch">
-          <input type="checkbox" v-model="form.gateway_login_enabled" />
-          <span class="slider"></span>
-        </label>
-        <span>Reuse portal gateway login (x-user-token authentication)</span>
-      </div>
-      <div class="form-grid" style="margin-top:16px">
-        <div class="field full">
-          <label>Gateway API Base URL</label>
-          <input v-model="form.gateway_api_base" :placeholder="derivedApiBase ? 'Default: ' + derivedApiBase : 'https://paas-portal.sgptest.zoomlion.com/api'" />
-        </div>
-        <div class="field">
-          <label>Gateway Account</label>
-          <input v-model="form.gateway_account" placeholder="Portal username" />
-        </div>
-        <div class="field">
-          <label>Gateway Password</label>
-          <div class="input-wrap">
-            <input v-model="form.gateway_password" :type="showPassword ? 'text' : 'password'" placeholder="Portal password" />
-            <button type="button" class="eye" @click="showPassword = !showPassword">{{ showPassword ? "Hide" : "Show" }}</button>
-          </div>
-        </div>
-      </div>
-      <div class="actions">
-        <button @click="save" :disabled="saving">{{ saving ? "Saving…" : "Save & Connect" }}</button>
-      </div>
-    </section>
-
     <!-- Local service info -->
     <section class="card">
       <h3>Local Service</h3>
@@ -269,11 +221,11 @@ onUnmounted(() => {
         <div class="kv"><span class="k">Messages sent / received</span><span class="v">{{ status.messages_sent || 0 }} / {{ status.messages_received || 0 }}</span></div>
       </div>
       <div class="proto">
-        <div class="proto-title">Polling protocol</div>
-        <code>GET /edgeAgent/commands/poll  →  {"commands":[{"type":"capture","command_id":"cap-1","tool_id":1,"upload_url":"https://.../edgeAgent/uploads"}]}</code>
-        <code>POST /edgeAgent/commands/ack  →  {"type":"snapshot_result","command_id":"cap-1",...}</code>
-        <code>POST /edgeAgent/heartbeat     →  {"client_id":"...","warehouse_code":"...","version":"..."}</code>
-        <p>Every request carries HTTP Basic (access account/password) plus the gateway x-user-token when enabled. Upload uses HTTP POST with the JPEG body and X-Command-Id / X-Tool-Id / X-Filename headers. Faces and text regions are locally detected and blurred before upload; detection counts are reported in blur_stats.</p>
+        <div class="proto-title">Polling protocol (through gateway)</div>
+        <code>GET {WMS API base}/edgeAgent/commands/poll  →  {"commands":[{"type":"capture","command_id":"cap-1","tool_id":1,"upload_url":"https://.../edgeAgent/uploads"}]}</code>
+        <code>POST {WMS API base}/edgeAgent/commands/ack  →  {"type":"snapshot_result","command_id":"cap-1",...}</code>
+        <code>POST {WMS API base}/edgeAgent/heartbeat     →  {"client_id":"...","warehouse_code":"...","version":"..."}</code>
+        <p>Every request carries the gateway session token (x-user-token) and x-sign signature. Upload uses HTTP POST with the JPEG body and X-Command-Id / X-Tool-Id / X-Filename headers. Faces and text regions are locally detected and blurred before upload; detection counts are reported in blur_stats.</p>
       </div>
     </section>
   </div>

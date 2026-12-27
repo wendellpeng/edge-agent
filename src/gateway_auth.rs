@@ -60,6 +60,70 @@ pub fn derive_api_base(ws_url: &str) -> String {
     }
 }
 
+/// WMS 业务接口在网关下的固定路径前缀（拼接在网关 API 基址之后）
+pub const WMS_API_PATH: &str = "/wms/wms-dev-api/wms";
+
+/// 解析用户填写的「网关地址」，返回 (网关 API 基址, WMS 云端业务基址)。
+///
+/// 兼容多种写法：
+///   - https://paas-portal.sgptest.zoomlion.com           -> 补 /api
+///   - https://paas-portal.sgptest.zoomlion.com/api       -> 网关即在此
+///   - https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms -> 已是业务基址
+///   - 末尾带 /edgeAgent/... 或 /edge-agent/ws 的完整接口地址
+pub fn resolve_gateway_address(raw: &str) -> Result<(String, String), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Gateway address is required".to_string());
+    }
+    let mut parsed = url::Url::parse(trimmed)
+        .map_err(|e| format!("Invalid gateway address: {}", e))?;
+    let scheme = match parsed.scheme() {
+        "ws" | "http" => "http",
+        "wss" | "https" => "https",
+        other => return Err(format!("Gateway address must start with http:// or https:// (got {})", other)),
+    };
+    let _ = parsed.set_scheme(scheme);
+    parsed.set_query(None);
+    parsed.set_fragment(None);
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Gateway address has no host".to_string())?
+        .to_string();
+    let origin = match parsed.port() {
+        Some(p) => format!("{}://{}:{}", scheme, host, p),
+        None => format!("{}://{}", scheme, host),
+    };
+    let mut path = parsed.path().trim_end_matches('/').to_string();
+    for suffix in [
+        "/edgeAgent/commands/poll",
+        "/edgeAgent/commands/ack",
+        "/edgeAgent/heartbeat",
+        "/edgeAgent/uploads",
+        "/edgeAgent/status",
+        "/edge-agent/ws",
+        "/edgeAgent/ws",
+    ] {
+        if let Some(stripped) = path.strip_suffix(suffix) {
+            path = stripped.trim_end_matches('/').to_string();
+            break;
+        }
+    }
+
+    let (gateway_base, cloud_base) = if path.is_empty() || path == "/api" {
+        let gw = format!("{}/api", origin);
+        (gw.clone(), format!("{}{}", gw, WMS_API_PATH))
+    } else if path.starts_with("/api/") {
+        (format!("{}/api", origin), format!("{}{}", origin, path))
+    } else if path.starts_with(WMS_API_PATH) {
+        let gw = format!("{}/api", origin);
+        (gw, format!("{}{}", origin, path))
+    } else {
+        let gw = format!("{}{}", origin, path);
+        (gw.clone(), format!("{}{}", gw, WMS_API_PATH))
+    };
+    Ok((gateway_base, cloud_base))
+}
+
 fn rsa_encrypt_password(password: &str) -> Result<String, String> {
     let b64 = RSA_PUBLIC_KEY_URLSAFE.replace('-', "+").replace('_', "/");
     let der = STANDARD.decode(b64).map_err(|e| format!("RSA public key decode failed: {}", e))?;
@@ -399,6 +463,27 @@ pub fn gateway_api_base(cfg: &crate::ws_client::AccessConfig) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_gateway_address_forms() {
+        let expected = (
+            "https://paas-portal.sgptest.zoomlion.com/api".to_string(),
+            "https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms".to_string(),
+        );
+        for raw in [
+            "https://paas-portal.sgptest.zoomlion.com",
+            "https://paas-portal.sgptest.zoomlion.com/",
+            "https://paas-portal.sgptest.zoomlion.com/api",
+            "https://paas-portal.sgptest.zoomlion.com/api/",
+            "https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms",
+            "https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms/",
+            "https://paas-portal.sgptest.zoomlion.com/api/wms/wms-dev-api/wms/edgeAgent/commands/poll",
+        ] {
+            assert_eq!(resolve_gateway_address(raw).unwrap(), expected, "raw={}", raw);
+        }
+        assert!(resolve_gateway_address("").is_err());
+        assert!(resolve_gateway_address("ftp://x").is_err());
+    }
     #[test]
     fn sign_matches_frontend_getsign() {
         let wc = WebConfig {

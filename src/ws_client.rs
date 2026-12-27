@@ -42,9 +42,13 @@ const CHECK_INTERVAL_MS: u64 = 400;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AccessConfig {
-    /// 云端 HTTP API 基址（兼容历史 ws(s):// 值，加载时自动归一化为 http(s)）
+    /// 云端 HTTP API 基址（由网关地址自动推导；兼容历史 ws(s):// 值，加载时自动归一化为 http(s)）
+    #[serde(default)]
     pub ws_url: String,
+    /// 后端 Basic 校验账号；留空时使用默认 edge_agent / edge_agent_2026
+    #[serde(default)]
     pub account: String,
+    #[serde(default)]
     pub password: String,
     #[serde(default = "default_enabled")]
     pub enabled: bool,
@@ -53,6 +57,7 @@ pub struct AccessConfig {
     /// 复用门户网关登录机制（账号密码 -> sessionId -> x-user-token）
     #[serde(default)]
     pub gateway_login_enabled: bool,
+    /// 网关地址（门户网关 API 基址，如 https://paas-portal.sgptest.zoomlion.com/api）
     #[serde(default)]
     pub gateway_api_base: String,
     #[serde(default)]
@@ -63,6 +68,10 @@ pub struct AccessConfig {
     #[serde(default)]
     pub warehouse_code: String,
 }
+
+/// 后端 Basic 默认账号（与 zvos-abroad-wms 的 edge.agent.account/password 默认值一致）
+const DEFAULT_BASIC_ACCOUNT: &str = "edge_agent";
+const DEFAULT_BASIC_PASSWORD: &str = "edge_agent_2026";
 
 fn default_enabled() -> bool { true }
 
@@ -248,15 +257,31 @@ impl WsManager {
     }
 
     pub async fn update_config(&self, cfg: AccessConfig) -> Result<(), String> {
-        let parsed = validate_ws_url(&cfg.ws_url)?;
+        // 新配置只需要「网关地址 + 账号 + 密码」：网关地址同时决定登录入口和 WMS 业务基址
+        let (gateway_api_base, cloud_base) = if !cfg.gateway_api_base.trim().is_empty() {
+            if cfg.gateway_account.trim().is_empty() || cfg.gateway_password.is_empty() {
+                return Err("Gateway account and password are required".to_string());
+            }
+            crate::gateway_auth::resolve_gateway_address(&cfg.gateway_api_base)?
+        } else if !cfg.ws_url.trim().is_empty() {
+            // 兼容旧配置/旧接口调用：直接给云端 API 基址
+            let parsed = validate_ws_url(&cfg.ws_url)?;
+            (
+                cfg.gateway_api_base.trim().to_string(),
+                parsed.to_string().trim_end_matches('/').to_string(),
+            )
+        } else {
+            return Err("Gateway address is required".to_string());
+        };
+        let parsed_cloud = validate_ws_url(&cloud_base)?;
         let normalized = AccessConfig {
-            ws_url: parsed.to_string().trim_end_matches('/').to_string(),
+            ws_url: parsed_cloud.to_string().trim_end_matches('/').to_string(),
             account: cfg.account.trim().to_string(),
             password: cfg.password,
             enabled: cfg.enabled,
             blur_enabled: cfg.blur_enabled,
-            gateway_login_enabled: cfg.gateway_login_enabled,
-            gateway_api_base: cfg.gateway_api_base.trim().to_string(),
+            gateway_login_enabled: !gateway_api_base.is_empty(),
+            gateway_api_base,
             gateway_account: cfg.gateway_account.trim().to_string(),
             gateway_password: cfg.gateway_password,
             warehouse_code: cfg.warehouse_code.trim().to_string(),
@@ -277,7 +302,11 @@ impl WsManager {
             ..Default::default()
         };
         inner.reconnect_at = if normalized.enabled { Some(Instant::now()) } else { None };
-        log::info!("接入配置已保存，云端 API 基址: {}", normalized.ws_url);
+        log::info!(
+            "接入配置已保存，网关: {} -> 云端 API: {}",
+            normalized.gateway_api_base,
+            normalized.ws_url
+        );
         Ok(())
     }
 
@@ -363,8 +392,14 @@ impl WsManager {
         headers.insert("User-Agent", HeaderValue::from_static(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
         ));
-        if !cfg.account.is_empty() {
-            let basic = STANDARD.encode(format!("{}:{}", cfg.account, cfg.password));
+        {
+            // 单配置模式下不再要求填后端 Basic 账号，留空回落到后端默认账号
+            let (basic_account, basic_password) = if cfg.account.trim().is_empty() {
+                (DEFAULT_BASIC_ACCOUNT, DEFAULT_BASIC_PASSWORD)
+            } else {
+                (cfg.account.trim(), cfg.password.as_str())
+            };
+            let basic = STANDARD.encode(format!("{}:{}", basic_account, basic_password));
             headers.insert("Authorization", HeaderValue::from_str(&format!("Basic {}", basic))
                 .map_err(|e| e.to_string())?);
         }
